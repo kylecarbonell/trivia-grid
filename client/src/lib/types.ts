@@ -56,7 +56,7 @@ export type ActiveClue = {
 };
 
 export type ClueTimer = { remainingMs: number; durationMs: number; expired: boolean };
-export type GameOptions = { hideQuestions: boolean; timerSeconds: number };
+export type GameOptions = { hideQuestions: boolean; timerSeconds: number; theme: string };
 
 export type GameView = {
   code: string;

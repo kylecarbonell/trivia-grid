@@ -6,6 +6,7 @@
   import FinalRound from "../components/FinalRound.svelte";
   import GameSettings from "../components/GameSettings.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
+  import ThemeScope from "../components/ThemeScope.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -114,6 +115,8 @@
     }
   }
 </script>
+
+<ThemeScope theme={view?.options.theme} />
 
 {#if fatal}
   <main class="page">
@@ -284,8 +287,8 @@
     word-break: break-all;
   }
   .final-btn {
-    background: linear-gradient(135deg, #6d5cff, #3fe4b0);
-    color: #0d1024;
+    background: var(--special);
+    color: var(--special-ink);
   }
   .final-btn:disabled {
     background: var(--surface-2);
@@ -315,7 +318,7 @@
     display: grid;
     place-items: center;
     padding: 1rem;
-    background: rgba(6, 8, 22, 0.85);
+    background: var(--overlay);
     backdrop-filter: blur(6px);
   }
   .qr-big {
@@ -385,8 +388,8 @@
     font-size: 0.9rem;
   }
   .timer-btn {
-    background: linear-gradient(135deg, #6d5cff, #3fe4b0);
-    color: #0d1024;
+    background: var(--special);
+    color: var(--special-ink);
   }
   .row {
     display: flex;

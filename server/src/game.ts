@@ -67,6 +67,18 @@ export type GameState = {
 };
 
 export const TIMER_CHOICES = [5, 10, 15, 20, 30, 45, 60] as const;
+/** Must match the ids in client/src/lib/themes.ts. */
+export const THEME_IDS = [
+  "classic",
+  "thanksgiving",
+  "christmas",
+  "winter",
+  "birthday",
+  "halloween",
+  "newyear",
+  "valentines",
+  "stpatricks",
+] as const;
 
 export class GameError extends Error {}
 
@@ -106,7 +118,7 @@ function save(game: GameState, label: string, sql: string, params: unknown[]) {
   write(game, label, sql, params).catch(() => {});
 }
 
-export type GameOptions = { mode: Mode; teamCount: number };
+export type GameOptions = { mode: Mode; teamCount: number; theme?: string };
 
 export async function createGame(
   boardId: number,
@@ -118,16 +130,19 @@ export async function createGame(
 
   const hostKey = randomBytes(24).toString("base64url");
   const hostKeyHash = sha256(hostKey);
+  const theme = options.theme ?? "classic";
+  if (!(THEME_IDS as readonly string[]).includes(theme)) throw new GameError("Unknown theme");
 
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = makeCode();
     const { rows } = await pool.query<{ id: number }>(
-      `INSERT INTO games (code, board_id, host_key_hash, mode) VALUES ($1, $2, $3, $4)
+      `INSERT INTO games (code, board_id, host_key_hash, mode, theme) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (code) DO NOTHING RETURNING id`,
-      [code, boardId, hostKeyHash, options.mode],
+      [code, boardId, hostKeyHash, options.mode, theme],
     );
     if (rows[0]) {
       const state = freshState(rows[0].id, code, hostKeyHash, board, options.mode);
+      state.options.theme = theme;
       if (options.mode === "teams") {
         for (let i = 0; i < Math.min(Math.max(options.teamCount, 2), MAX_TEAMS); i++) await addTeam(state);
       }
@@ -156,7 +171,7 @@ function freshState(id: number, code: string, hostKeyHash: string, board: Board,
     buzzersOpen: false,
     final: null,
     writes: Promise.resolve(),
-    options: { hideQuestions: false, timerSeconds: 10 },
+    options: { hideQuestions: false, timerSeconds: 10, theme: "classic" },
     timer: null,
   };
 }
@@ -180,8 +195,9 @@ async function loadGame(code: string): Promise<GameState | null> {
     mode: Mode;
     hide_questions: boolean;
     timer_seconds: number;
+    theme: string;
   }>(
-    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds FROM games WHERE code = $1",
+    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, theme FROM games WHERE code = $1",
     [code],
   );
   const row = rows[0];
@@ -190,7 +206,7 @@ async function loadGame(code: string): Promise<GameState | null> {
   if (!board) return null;
 
   const state = freshState(row.id, code, row.host_key_hash, board, row.mode === "teams" ? "teams" : "single");
-  state.options = { hideQuestions: row.hide_questions, timerSeconds: row.timer_seconds };
+  state.options = { hideQuestions: row.hide_questions, timerSeconds: row.timer_seconds, theme: row.theme };
   const teams = await pool.query<Team>(
     "SELECT id, name, score, position FROM game_teams WHERE game_id = $1 ORDER BY position",
     [row.id],
@@ -635,12 +651,15 @@ export async function setOptions(game: GameState, changes: Partial<GameOptionsVi
   if (changes.timerSeconds !== undefined && !(TIMER_CHOICES as readonly number[]).includes(changes.timerSeconds)) {
     throw new GameError("Pick one of the listed timer lengths");
   }
+  if (changes.theme !== undefined && !(THEME_IDS as readonly string[]).includes(changes.theme)) {
+    throw new GameError("Unknown theme");
+  }
   game.options = { ...game.options, ...changes };
   await write(
     game,
     "set options",
-    "UPDATE games SET hide_questions = $1, timer_seconds = $2 WHERE id = $3",
-    [game.options.hideQuestions, game.options.timerSeconds, game.id],
+    "UPDATE games SET hide_questions = $1, timer_seconds = $2, theme = $3 WHERE id = $4",
+    [game.options.hideQuestions, game.options.timerSeconds, game.options.theme, game.id],
   );
 }
 

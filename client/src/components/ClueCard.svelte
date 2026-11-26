@@ -67,7 +67,7 @@
     display: grid;
     place-items: center;
     padding: 1rem;
-    background: rgba(6, 8, 22, 0.82);
+    background: var(--overlay);
     backdrop-filter: blur(6px);
     overflow-y: auto;
   }
@@ -128,17 +128,17 @@
 
   .front {
     background: var(--tile);
-    color: var(--mint);
+    color: var(--tile-ink);
   }
   .front .big {
     font-size: clamp(3rem, 12vw, 7rem);
   }
   .front.answer {
-    background: linear-gradient(160deg, #19a57b 0%, #0d6b52 100%);
-    color: #effff9;
+    background: var(--card-answer);
+    color: var(--card-answer-ink);
   }
   .back {
-    background: linear-gradient(160deg, #3a2fa6 0%, #20186b 100%);
+    background: var(--card-back);
     transform: rotateY(180deg);
   }
   .listen {

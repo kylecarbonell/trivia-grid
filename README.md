@@ -111,6 +111,24 @@ The host can also nudge scores ±100 and reset the board.
 
 **Hide questions (buzzer-only mode).** Turn on **Hide questions** under **Options** and players' screens show only the category, value, countdown and a big buzzer ("Listen to the host"). The host reads each clue aloud; players see the question and answer once it's revealed. It can be switched on or off at any time, and only affects regular clues: the final round still shows its question, since players type an answer.
 
+### Themes
+
+Pick a theme when starting a game on the Home page; the page previews it as you click. The host and every player's screen use it for that game, and the host can switch it any time under **Options** (it changes on everyone's screen live).
+
+| Theme | Look |
+|---|---|
+| 🌌 Classic | Midnight blue with mint and coral |
+| 🦃 Thanksgiving | Autumn browns, pumpkin and gold; drifting leaves |
+| 🎄 Christmas | Pine green with red tiles and gold; gifts, stars, bells |
+| ❄️ Winter Holidays | Icy blues and white; snowflakes and snowmen |
+| 🎂 Birthday | Party pinks and purples, yellow buzzer; balloons and cake |
+| 🎃 Halloween | Pumpkin orange on deep purple, slime green; bats and ghosts |
+| 🎆 New Year's | Black and gold; fireworks and champagne |
+| 💖 Valentine's | Rose pinks and reds; hearts and roses |
+| ☘️ St. Patrick's | Shamrock green and gold; clovers and rainbows |
+
+Themes are sets of CSS variables in `client/src/lib/themes.ts` (the ids must match `THEME_IDS` in `server/src/game.ts`). The background emoji are decorative, sit behind everything, and hold still for anyone with reduced motion turned on.
+
 ### Single or team mode
 
 The host picks **Single** or **Teams** when starting a game (Home page), and can switch in the host panel's **Game mode** section until the first clue is opened.
@@ -159,11 +177,11 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 | POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board · **admin** |
 | PUT | `/api/boards/:id` | same as POST | Replace a board's content · **admin** |
 | DELETE | `/api/boards/:id` | | Delete a board and its past games · **admin** |
-| POST | `/api/games` | `{ boardId, mode?: "single" \| "teams", teamCount?: 2-8 }` | Returns `{ code, hostKey }` |
+| POST | `/api/games` | `{ boardId, mode?: "single" \| "teams", teamCount?: 2-8, theme? }` | Returns `{ code, hostKey }` |
 
 ### Socket events
 
-Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
+Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, theme?}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
@@ -172,7 +190,7 @@ Server → client: `state` (a `GameView`, different for host and players)
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules: buzzing, teams, final round), boards.ts, db.ts, migrate.ts
-client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,Scoreboard,TeamPicker,AdminKeyPrompt}.svelte
+client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,Scoreboard,TeamPicker,ThemeScope,AdminKeyPrompt}.svelte, lib/themes.ts
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

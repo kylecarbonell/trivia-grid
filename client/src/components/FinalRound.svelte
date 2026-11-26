@@ -287,7 +287,7 @@
     font-size: 1.1rem;
     letter-spacing: 0.25em;
     text-transform: uppercase;
-    background: linear-gradient(90deg, #a99bff, var(--mint));
+    background: linear-gradient(90deg, var(--accent-2), var(--mint));
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -341,10 +341,10 @@
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
   }
   .card .front {
-    background: linear-gradient(160deg, #4b3bd1 0%, #1d1670 100%);
+    background: var(--card-final);
   }
   .card .back {
-    background: linear-gradient(160deg, #3a2fa6 0%, #20186b 100%);
+    background: var(--card-back);
     transform: rotateY(180deg);
   }
   .card small {
@@ -363,7 +363,7 @@
   }
   .card .front p {
     font-size: clamp(1.8rem, 6vw, 3.6rem);
-    color: var(--mint);
+    color: var(--tile-ink);
   }
   .timer {
     height: 8px;

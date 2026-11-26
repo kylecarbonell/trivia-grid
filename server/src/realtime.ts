@@ -160,7 +160,11 @@ export function registerRealtime(io: Server) {
     onHost("host:timer-stop", z.object({}), (g) => game.stopTimer(g));
     onHost(
       "host:set-options",
-      z.object({ hideQuestions: z.boolean().optional(), timerSeconds: z.number().int().optional() }),
+      z.object({
+        hideQuestions: z.boolean().optional(),
+        timerSeconds: z.number().int().optional(),
+        theme: z.string().max(40).optional(),
+      }),
       (g, changes) => game.setOptions(g, changes),
     );
 

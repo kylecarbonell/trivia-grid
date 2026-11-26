@@ -5,6 +5,7 @@
   import ClueCard from "../components/ClueCard.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
   import TeamPicker from "../components/TeamPicker.svelte";
+  import ThemeScope from "../components/ThemeScope.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
   import { connectGame, type GameSocket } from "../lib/socket";
@@ -113,6 +114,8 @@
     await conn.call("player:buzz");
   }
 </script>
+
+<ThemeScope theme={view?.options.theme} />
 
 {#if !joined}
   <main class="page narrow">
@@ -292,14 +295,14 @@
     padding: 1.4rem;
     border-radius: 999px;
     background: var(--accent);
-    color: #1a0c0a;
+    color: var(--accent-ink);
     font-family: var(--display);
     font-size: 2rem;
     font-weight: 700;
     letter-spacing: 0.15em;
     box-shadow:
-      0 8px 0 #b8402f,
-      0 20px 40px rgba(255, 107, 91, 0.35);
+      0 8px 0 var(--accent-shadow),
+      0 20px 40px color-mix(in srgb, var(--accent) 35%, transparent);
   }
   .buzzer small {
     font-size: 0.75rem;
@@ -309,7 +312,7 @@
   }
   .buzzer:active:not(:disabled) {
     transform: translateY(6px);
-    box-shadow: 0 2px 0 #b8402f;
+    box-shadow: 0 2px 0 var(--accent-shadow);
   }
   .buzzer:disabled {
     background: var(--surface-2);

@@ -26,6 +26,9 @@ const MIGRATIONS = [
   // Host options: buzzer-only mode and clue timer length.
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS hide_questions BOOLEAN NOT NULL DEFAULT false",
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS timer_seconds INT NOT NULL DEFAULT 10",
+
+  // Visual theme chosen when the game is created.
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS theme TEXT NOT NULL DEFAULT 'classic'",
 ];
 
 export async function migrate() {

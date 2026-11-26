@@ -1,5 +1,6 @@
 <script lang="ts">
   import { teamColor } from "../lib/teams";
+  import { THEMES } from "../lib/themes";
   import type { GameView, Mode } from "../lib/types";
 
   type Props = {
@@ -155,6 +156,15 @@
       <strong>Hide questions</strong>
       <small class="muted">Players only get the buzzer. You read each clue aloud; they see it once the answer is revealed.</small>
     </span>
+  </label>
+  <label class="timer-len">
+    <span>Theme</span>
+    <select
+      value={view.options.theme}
+      onchange={(e) => run("host:set-options", { theme: e.currentTarget.value })}
+    >
+      {#each THEMES as t (t.id)}<option value={t.id}>{t.icon} {t.name}</option>{/each}
+    </select>
   </label>
   <label class="timer-len">
     <span>Clue timer</span>

@@ -108,7 +108,7 @@
   }
   .front {
     background: var(--tile);
-    color: var(--mint);
+    color: var(--tile-ink);
     font-family: var(--display);
     font-weight: 700;
     font-size: clamp(1rem, 3.4vw, 2.4rem);

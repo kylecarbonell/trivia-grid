@@ -4,12 +4,26 @@
   --surface-2: #20265a;
   --tile: linear-gradient(160deg, #2c34a0 0%, #1a1f6b 100%);
   --tile-used: #12153a;
+  --tile-ink: #3fe4b0;
   --border: #2e3577;
   --text: #f3f1ff;
   --muted: #9aa0d6;
   --accent: #ff6b5b;
+  --accent-ink: #1a0c0a;
+  --accent-shadow: #b8402f;
+  --accent-2: #a99bff;
   --mint: #3fe4b0;
+  --mint-ink: #062a1f;
   --danger: #ff5c7a;
+  /* Theme colours below are swapped by src/lib/themes.ts. */
+  --bg-glow: #1a1f4d;
+  --card-back: linear-gradient(160deg, #3a2fa6 0%, #20186b 100%);
+  --card-final: linear-gradient(160deg, #4b3bd1 0%, #1d1670 100%);
+  --card-answer: linear-gradient(160deg, #19a57b 0%, #0d6b52 100%);
+  --card-answer-ink: #effff9;
+  --special: linear-gradient(135deg, #6d5cff 0%, #3fe4b0 100%);
+  --special-ink: #0d1024;
+  --overlay: rgba(6, 8, 22, 0.82);
   --radius: 14px;
   --display: "Space Grotesk", system-ui, sans-serif;
   color-scheme: dark;
@@ -23,9 +37,16 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  background: radial-gradient(ellipse at top, #1a1f4d 0%, var(--bg) 60%) fixed;
+  background: radial-gradient(ellipse at top, var(--bg-glow) 0%, var(--bg) 60%) fixed;
+  transition: background-color 400ms ease;
   color: var(--text);
   font-family: "Inter", system-ui, sans-serif;
+}
+
+/* Pages sit above the theme's background decorations. */
+main {
+  position: relative;
+  z-index: 1;
 }
 
 h1,
@@ -61,11 +82,11 @@ button:disabled {
 }
 button.primary {
   background: var(--accent);
-  color: #1a0c0a;
+  color: var(--accent-ink);
 }
 button.good {
   background: var(--mint);
-  color: #062a1f;
+  color: var(--mint-ink);
 }
 button.bad {
   background: var(--danger);

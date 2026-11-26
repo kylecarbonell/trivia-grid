@@ -35,6 +35,8 @@ export type GameOptionsView = {
   hideQuestions: boolean;
   /** Length of the host's clue timer. */
   timerSeconds: number;
+  /** Visual theme id (see client/src/lib/themes.ts). */
+  theme: string;
 };
 
 /** board: picking a tile · clue: question showing, buzzers live · answer: answer revealed · final: final round */

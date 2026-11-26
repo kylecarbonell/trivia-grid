@@ -39,6 +39,7 @@ CREATE TABLE games (
   -- buzzer-only mode: players don't see clue text, the host reads it aloud
   hide_questions BOOLEAN NOT NULL DEFAULT false,
   timer_seconds  INT NOT NULL DEFAULT 10,
+  theme          TEXT NOT NULL DEFAULT 'classic',
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

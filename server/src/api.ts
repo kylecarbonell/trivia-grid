@@ -102,11 +102,12 @@ api.post("/games", async (req, res) => {
       boardId: z.number().int().positive(),
       mode: z.enum(["single", "teams"]).default("single"),
       teamCount: z.number().int().min(2).max(MAX_TEAMS).default(2),
+      theme: z.string().max(40).default("classic"),
     })
     .safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "boardId is required" });
-  const { boardId, mode, teamCount } = parsed.data;
-  const game = await createGame(boardId, { mode, teamCount });
+  const { boardId, mode, teamCount, theme } = parsed.data;
+  const game = await createGame(boardId, { mode, teamCount, theme });
   res.status(201).json(game);
 });
 

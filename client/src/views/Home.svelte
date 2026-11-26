@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { navigate } from "../lib/router.svelte";
   import type { BoardSummary } from "../lib/types";
+  import ThemeScope from "../components/ThemeScope.svelte";
+  import { THEMES, type ThemeId } from "../lib/themes";
 
   let boards = $state<BoardSummary[]>([]);
   let boardId = $state<number | null>(null);
@@ -9,6 +11,8 @@
   let creating = $state(false);
   let mode = $state<"single" | "teams">("single");
   let teamCount = $state(2);
+  // Previewed on this page as soon as it's picked.
+  let theme = $state<ThemeId>("classic");
 
   let joinCode = $state("");
   let joinName = $state("");
@@ -32,7 +36,7 @@
       const res = await fetch("/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boardId, mode, teamCount }),
+        body: JSON.stringify({ boardId, mode, teamCount, theme }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't create game");
@@ -53,6 +57,8 @@
     navigate(`/play/${code}`);
   }
 </script>
+
+<ThemeScope {theme} />
 
 <main class="page home">
   <header>
@@ -92,6 +98,21 @@
         </label>
       {/if}
       <p class="muted small">You can change this in the host panel until the first clue.</p>
+      <fieldset class="themes">
+        <legend>Theme</legend>
+        <div class="theme-grid" role="radiogroup" aria-label="Theme">
+          {#each THEMES as t (t.id)}
+            <label class="theme" class:on={theme === t.id} style:--t-tile={t.vars["--tile"]} style:--t-accent={t.vars["--accent"]} style:--t-bg={t.vars["--bg"]} style:--t-ink={t.vars["--tile-ink"]}>
+              <input type="radio" bind:group={theme} value={t.id} />
+              <span class="swatch" aria-hidden="true">
+                <span class="icon">{t.icon}</span>
+                <span class="chip"></span>
+              </span>
+              <span class="theme-name">{t.name}</span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
       <button class="primary" onclick={hostGame} disabled={boardId === null || creating}>
         {creating ? "Creating…" : "Start hosting"}
       </button>
@@ -176,7 +197,7 @@
   }
   .opt.on {
     border-color: var(--mint);
-    background: rgba(63, 228, 176, 0.06);
+    background: color-mix(in srgb, var(--mint) 8%, transparent);
   }
   .opt input {
     width: auto;
@@ -188,6 +209,80 @@
   }
   .opt small {
     color: var(--muted);
+  }
+  .themes {
+    border: none;
+    margin: 0;
+    padding: 0;
+  }
+  .themes legend {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 0.45rem;
+  }
+  .theme {
+    display: grid;
+    gap: 0.3rem;
+    justify-items: center;
+    padding: 0.45rem 0.3rem 0.4rem;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    cursor: pointer;
+    text-align: center;
+    transition:
+      border-color 150ms ease,
+      transform 150ms ease;
+  }
+  .theme:hover {
+    transform: translateY(-1px);
+  }
+  .theme.on {
+    border-color: var(--mint);
+    box-shadow: 0 0 0 1px var(--mint);
+  }
+  .theme input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .theme:has(input:focus-visible) {
+    outline: 2px solid var(--mint);
+    outline-offset: 2px;
+  }
+  /* A mini tile in the theme's own colours. */
+  .swatch {
+    position: relative;
+    width: 100%;
+    height: 40px;
+    border-radius: 8px;
+    background: var(--t-tile);
+    display: grid;
+    place-items: center;
+    box-shadow: inset 0 -6px 0 var(--t-bg);
+  }
+  .icon {
+    font-size: 1.3rem;
+    line-height: 1;
+  }
+  .chip {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--t-accent);
+  }
+  .theme-name {
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.15;
   }
   .small {
     font-size: 0.8rem;
