@@ -1,0 +1,237 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import Board from "../components/Board.svelte";
+  import ClueCard from "../components/ClueCard.svelte";
+  import Scoreboard from "../components/Scoreboard.svelte";
+  import { navigate } from "../lib/router.svelte";
+  import { connectGame, type GameSocket } from "../lib/socket";
+  import type { GameView } from "../lib/types";
+
+  let { code }: { code: string } = $props();
+
+  // Remembered per game so a refresh (or dropped connection) keeps your seat and score.
+  const idKey = $derived(`player:${code}`);
+  const nameKey = $derived(`name:${code}`);
+
+  let view = $state<GameView | null>(null);
+  let me = $state<string | undefined>();
+  let name = $state("");
+  let joined = $state(false);
+  let error = $state("");
+  let connected = $state(false);
+  let conn: GameSocket | undefined;
+
+  const status = $derived.by(() => {
+    if (!view || !me || view.phase !== "clue") return null;
+    const pos = view.buzzOrder.indexOf(me);
+    if (pos === 0) return { tone: "go", text: "You're up! Say your answer." };
+    if (pos > 0) return { tone: "wait", text: `Buzzed — #${pos + 1} in line` };
+    if (view.locked.includes(me)) return { tone: "out", text: "Locked out for this clue" };
+    if (!view.buzzersOpen) return { tone: "wait", text: "Buzzers closed" };
+    return null;
+  });
+  const canBuzz = $derived(
+    !!view && !!me && view.buzzersOpen && !view.locked.includes(me) && !view.buzzOrder.includes(me),
+  );
+
+  async function join(call: GameSocket["call"]) {
+    if (!name.trim()) return;
+    const res = await call("player:join", { code, name: name.trim(), playerId: me });
+    if (!res.ok) {
+      error = res.error;
+      joined = false;
+      return;
+    }
+    error = "";
+    joined = true;
+    me = res.playerId as string;
+    localStorage.setItem(idKey, me);
+    localStorage.setItem(nameKey, name.trim());
+  }
+
+  onMount(() => {
+    me = localStorage.getItem(idKey) ?? undefined;
+    name = sessionStorage.getItem(nameKey) ?? localStorage.getItem(nameKey) ?? "";
+    conn = connectGame({
+      onConnect: (call) => {
+        connected = true;
+        // Re-join on reconnect; the saved player id keeps the same score.
+        if (name.trim()) join(call);
+      },
+      onState: (v) => (view = v),
+      onDisconnect: () => (connected = false),
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Space" && canBuzz && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        buzz();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      conn?.close();
+    };
+  });
+
+  function submitName(e: SubmitEvent) {
+    e.preventDefault();
+    if (conn) join(conn.call);
+  }
+
+  async function buzz() {
+    if (!conn || !canBuzz) return;
+    navigator.vibrate?.(40);
+    await conn.call("player:buzz");
+  }
+</script>
+
+{#if !joined}
+  <main class="page narrow">
+    <form class="panel" onsubmit={submitName}>
+      <h2>Join game <span class="code">{code}</span></h2>
+      <label>
+        Your name
+        <input bind:value={name} maxlength="24" placeholder="Name" required />
+      </label>
+      <button class="good" type="submit" disabled={!connected}>
+        {connected ? "Join" : "Connecting…"}
+      </button>
+      {#if error}<p class="error">{error}</p>{/if}
+      <button type="button" class="ghost" onclick={() => navigate("/")}>Back</button>
+    </form>
+  </main>
+{:else if view}
+  <main class="page play">
+    <header>
+      <div>
+        <span class="badge">Player · {view.players.find((p) => p.id === me)?.name}</span>
+        <h1>{view.boardTitle}</h1>
+      </div>
+      <span class="muted">Game <span class="code">{code}</span></span>
+    </header>
+    {#if !connected}<p class="error">Reconnecting…</p>{/if}
+
+    <div class="layout">
+      <Board {view} />
+      <aside class="panel">
+        <h3>Scores</h3>
+        <Scoreboard {view} {me} />
+      </aside>
+    </div>
+    <p class="muted hint">Waiting for the host to pick a clue…</p>
+  </main>
+
+  {#if view.active}
+    {#key view.active.clueId}
+      <ClueCard active={view.active} phase={view.phase}>
+        {#if view.phase === "clue"}
+          <button class="buzzer" onclick={buzz} disabled={!canBuzz}>
+            BUZZ
+            <small>or press space</small>
+          </button>
+        {/if}
+        {#if status}
+          <p class={`status ${status.tone}`}>{status.text}</p>
+        {/if}
+      </ClueCard>
+    {/key}
+  {/if}
+{/if}
+
+<style>
+  .narrow {
+    max-width: 420px;
+    padding-top: 4rem;
+  }
+  .narrow form {
+    display: grid;
+    gap: 0.9rem;
+  }
+  .play {
+    display: grid;
+    gap: 1rem;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--mint);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 1rem;
+    align-items: start;
+  }
+  aside {
+    display: grid;
+    gap: 0.75rem;
+  }
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+  }
+  .hint {
+    text-align: center;
+  }
+
+  .buzzer {
+    display: grid;
+    gap: 0.2rem;
+    justify-self: center;
+    width: min(320px, 100%);
+    padding: 1.4rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #1a0c0a;
+    font-family: var(--display);
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    box-shadow:
+      0 8px 0 #b8402f,
+      0 20px 40px rgba(255, 107, 91, 0.35);
+  }
+  .buzzer small {
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    font-family: "Inter", sans-serif;
+    opacity: 0.7;
+  }
+  .buzzer:active:not(:disabled) {
+    transform: translateY(6px);
+    box-shadow: 0 2px 0 #b8402f;
+  }
+  .buzzer:disabled {
+    background: var(--surface-2);
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  .status {
+    margin: 0;
+    text-align: center;
+    font-weight: 700;
+    font-size: 1.15rem;
+  }
+  .status.go {
+    color: var(--mint);
+  }
+  .status.wait {
+    color: var(--muted);
+  }
+  .status.out {
+    color: var(--danger);
+  }
+</style>

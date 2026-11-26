@@ -1,0 +1,315 @@
+<script lang="ts">
+  import QRCode from "qrcode";
+  import { onMount } from "svelte";
+  import { fade, scale } from "svelte/transition";
+  import Board from "../components/Board.svelte";
+  import ClueCard from "../components/ClueCard.svelte";
+  import Scoreboard from "../components/Scoreboard.svelte";
+  import { navigate } from "../lib/router.svelte";
+  import { connectGame, type GameSocket } from "../lib/socket";
+  import type { GameView } from "../lib/types";
+
+  let { code }: { code: string } = $props();
+
+  let view = $state<GameView | null>(null);
+  let error = $state("");
+  let fatal = $state("");
+  let connected = $state(false);
+  let conn: GameSocket | undefined;
+
+  // Prefer the server's public address (tunnel or PUBLIC_URL) so the QR works
+  // from any network, even when the host opened this page via localhost.
+  // Re-checked periodically because a tunnel's URL changes when it restarts.
+  let publicOrigin = $state<string | null>(null);
+  async function refreshPublicOrigin() {
+    try {
+      const res = await fetch("/api/public-url");
+      if (res.ok) publicOrigin = ((await res.json()) as { url: string | null }).url;
+    } catch {
+      /* keep the last known value */
+    }
+  }
+  onMount(() => {
+    refreshPublicOrigin();
+    const id = setInterval(refreshPublicOrigin, 20_000);
+    return () => clearInterval(id);
+  });
+
+  const joinUrl = $derived(`${publicOrigin ?? location.origin}/play/${code}`);
+  // "localhost" on a phone means the phone itself, so a QR made from it is useless.
+  const isLocalOnly = $derived(
+    !publicOrigin && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname),
+  );
+
+  let qrSvg = $state("");
+  let qrOpen = $state(false);
+  $effect(() => {
+    let cancelled = false;
+    QRCode.toString(joinUrl, {
+      type: "svg",
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#0d1024", light: "#ffffff" },
+    })
+      .then((svg) => !cancelled && (qrSvg = svg))
+      .catch(() => (qrSvg = ""));
+    return () => {
+      cancelled = true;
+    };
+  });
+  const answeringPlayer = $derived(
+    view ? view.players.find((p) => p.id === view!.buzzOrder[0]) : undefined,
+  );
+  const waiting = $derived(
+    view ? view.buzzOrder.slice(1).map((id) => view!.players.find((p) => p.id === id)?.name ?? "?") : [],
+  );
+
+  onMount(() => {
+    const hostKey = localStorage.getItem(`host:${code}`);
+    if (!hostKey) {
+      fatal = "This browser isn't the host for that game. Start a new game from the home page.";
+      return;
+    }
+    conn = connectGame({
+      onConnect: async (call) => {
+        connected = true;
+        const res = await call("host:join", { code, hostKey });
+        if (!res.ok) fatal = res.error;
+      },
+      onState: (v) => (view = v),
+      onDisconnect: () => (connected = false),
+    });
+    return () => conn?.close();
+  });
+
+  async function act(event: string, payload: object = {}) {
+    if (!conn) return;
+    const res = await conn.call(event, payload);
+    error = res.ok ? "" : res.error;
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+    } catch {
+      /* clipboard may be blocked; the link is visible anyway */
+    }
+  }
+</script>
+
+{#if fatal}
+  <main class="page">
+    <div class="panel">
+      <p class="error">{fatal}</p>
+      <button onclick={() => navigate("/")}>Home</button>
+    </div>
+  </main>
+{:else if !view}
+  <main class="page"><p class="muted">Connecting…</p></main>
+{:else}
+  <main class="page host">
+    <header>
+      <div>
+        <span class="badge">Host</span>
+        <h1>{view.boardTitle}</h1>
+      </div>
+      <div class="join panel">
+        {#if qrSvg}
+          <button class="qr" onclick={() => (qrOpen = true)} aria-label="Show large QR code for players">
+            <!-- SVG generated locally by the qrcode library from our own URL -->
+            {@html qrSvg}
+          </button>
+        {/if}
+        <span class="muted">Players join at</span>
+        <a href={joinUrl} target="_blank" rel="noreferrer">{joinUrl}</a>
+        <span>Code <span class="code">{code}</span></span>
+        <button class="ghost" onclick={copyLink}>Copy link</button>
+      </div>
+    </header>
+
+    {#if isLocalOnly}
+      <p class="warn panel">
+        Phones can't open <strong>localhost</strong> links. To let players join from their own devices,
+        open this app at your computer's network address (e.g. <code>http://192.168.x.x:3000</code>)
+        and start the game from there.
+      </p>
+    {/if}
+    {#if !connected}<p class="error">Reconnecting…</p>{/if}
+    {#if error && view.phase === "board"}<p class="error">{error}</p>{/if}
+
+    <div class="layout">
+      <Board {view} onPick={(clueId) => act("host:open", { clueId })} />
+      <aside class="panel">
+        <h3>Players</h3>
+        <Scoreboard {view} onAdjust={(playerId, delta) => act("host:adjust", { playerId, delta })} />
+        <button class="ghost" onclick={() => confirm("Reset all tiles? Scores are kept.") && act("host:reset")}>
+          Reset board
+        </button>
+      </aside>
+    </div>
+  </main>
+
+  {#if qrOpen}
+    <div
+      class="qr-overlay"
+      role="presentation"
+      onclick={() => (qrOpen = false)}
+      onkeydown={(e) => e.key === "Escape" && (qrOpen = false)}
+      transition:fade={{ duration: 150 }}
+    >
+      <div class="qr-big" transition:scale={{ start: 0.8, duration: 200 }}>
+        {@html qrSvg}
+        <p>Scan to join · <span class="code">{code}</span></p>
+        <button class="ghost" onclick={() => (qrOpen = false)}>Close</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if view.active}
+    {#key view.active.clueId}
+      <ClueCard active={view.active} phase={view.phase}>
+        <div class="host-controls panel">
+          {#if view.phase === "clue"}
+            <p class="secret"><span class="muted">Answer (only you see this):</span> {view.active.answer}</p>
+            {#if answeringPlayer}
+              <p class="buzzed"><strong>{answeringPlayer.name}</strong> buzzed in</p>
+              {#if waiting.length}<p class="muted">Next: {waiting.join(", ")}</p>{/if}
+              <div class="row">
+                <button class="good" onclick={() => act("host:judge", { correct: true })}>Correct +{view.active.value}</button>
+                <button class="bad" onclick={() => act("host:judge", { correct: false })}>Wrong −{view.active.value}</button>
+              </div>
+            {:else}
+              <p class="muted">Buzzers are open — waiting for a player…</p>
+            {/if}
+            <div class="row">
+              <button onclick={() => act("host:reveal")}>Reveal answer</button>
+              <button class="ghost" onclick={() => act("host:close")}>Skip to board</button>
+            </div>
+          {:else}
+            <div class="row">
+              <button class="primary" onclick={() => act("host:close")}>Back to board</button>
+            </div>
+          {/if}
+          {#if error}<p class="error">{error}</p>{/if}
+        </div>
+      </ClueCard>
+    {/key}
+  {/if}
+{/if}
+
+<style>
+  .host {
+    display: grid;
+    gap: 1rem;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .join {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+  .join a {
+    color: var(--mint);
+    word-break: break-all;
+  }
+  .qr {
+    width: 72px;
+    height: 72px;
+    padding: 4px;
+    background: #fff;
+    border-radius: 8px;
+  }
+  .qr :global(svg),
+  .qr-big :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .qr-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgba(6, 8, 22, 0.85);
+    backdrop-filter: blur(6px);
+  }
+  .qr-big {
+    width: min(420px, 100%);
+    display: grid;
+    gap: 0.75rem;
+    justify-items: center;
+    padding: 1.25rem;
+    background: #fff;
+    color: #0d1024;
+    border-radius: 20px;
+  }
+  .qr-big p {
+    margin: 0;
+    font-weight: 600;
+  }
+  .qr-big button {
+    color: #0d1024;
+    border-color: #ccd;
+  }
+  .warn {
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border-color: #8a6a1f;
+    color: #ffd98a;
+  }
+  .warn code {
+    color: var(--text);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 1rem;
+    align-items: start;
+  }
+  aside {
+    display: grid;
+    gap: 0.75rem;
+  }
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+  }
+  .host-controls {
+    display: grid;
+    gap: 0.6rem;
+  }
+  .host-controls p {
+    margin: 0;
+  }
+  .secret {
+    font-weight: 600;
+  }
+  .buzzed {
+    font-size: 1.2rem;
+    color: var(--accent);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+</style>

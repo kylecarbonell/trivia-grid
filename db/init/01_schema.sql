@@ -1,0 +1,49 @@
+-- Board content: a board has categories, each category has clues.
+CREATE TABLE boards (
+  id          SERIAL PRIMARY KEY,
+  title       TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE categories (
+  id        SERIAL PRIMARY KEY,
+  board_id  INT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  title     TEXT NOT NULL,
+  position  INT NOT NULL
+);
+CREATE INDEX categories_board_idx ON categories(board_id, position);
+
+CREATE TABLE clues (
+  id           SERIAL PRIMARY KEY,
+  category_id  INT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  value        INT NOT NULL CHECK (value > 0),
+  question     TEXT NOT NULL,
+  answer       TEXT NOT NULL,
+  position     INT NOT NULL
+);
+CREATE INDEX clues_category_idx ON clues(category_id, position);
+
+-- Live games: one row per hosted session. Players join with `code`;
+-- the host proves ownership with a key whose SHA-256 is stored here.
+CREATE TABLE games (
+  id             SERIAL PRIMARY KEY,
+  code           TEXT NOT NULL UNIQUE,
+  board_id       INT NOT NULL REFERENCES boards(id),
+  host_key_hash  TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE game_players (
+  id         TEXT PRIMARY KEY,
+  game_id    INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  score      INT NOT NULL DEFAULT 0,
+  joined_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX game_players_game_idx ON game_players(game_id);
+
+CREATE TABLE game_used_clues (
+  game_id  INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  clue_id  INT NOT NULL REFERENCES clues(id) ON DELETE CASCADE,
+  PRIMARY KEY (game_id, clue_id)
+);

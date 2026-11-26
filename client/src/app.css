@@ -1,0 +1,128 @@
+:root {
+  --bg: #0d1024;
+  --surface: #171b3d;
+  --surface-2: #20265a;
+  --tile: linear-gradient(160deg, #2c34a0 0%, #1a1f6b 100%);
+  --tile-used: #12153a;
+  --border: #2e3577;
+  --text: #f3f1ff;
+  --muted: #9aa0d6;
+  --accent: #ff6b5b;
+  --mint: #3fe4b0;
+  --danger: #ff5c7a;
+  --radius: 14px;
+  --display: "Space Grotesk", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: radial-gradient(ellipse at top, #1a1f4d 0%, var(--bg) 60%) fixed;
+  color: var(--text);
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  border-radius: 10px;
+  padding: 0.65rem 1.1rem;
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--text);
+  transition:
+    transform 120ms ease,
+    background 120ms ease,
+    opacity 120ms ease;
+}
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+button.primary {
+  background: var(--accent);
+  color: #1a0c0a;
+}
+button.good {
+  background: var(--mint);
+  color: #062a1f;
+}
+button.bad {
+  background: var(--danger);
+  color: #2a0610;
+}
+button.ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+input,
+select {
+  font: inherit;
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+input:focus,
+select:focus {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+}
+
+label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.error {
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.code {
+  font-family: var(--display);
+  letter-spacing: 0.2em;
+  font-weight: 700;
+}
