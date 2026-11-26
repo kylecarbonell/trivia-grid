@@ -126,6 +126,9 @@ export function registerRealtime(io: Server) {
     onPlayer("player:set-team", z.object({ teamId: z.string() }), (g, id, { teamId }) =>
       game.setPlayerTeam(g, id, teamId),
     );
+    onPlayer("player:create-team", z.object({ name: teamName }), (g, id, { name }) =>
+      game.createTeamAndJoin(g, id, name),
+    );
     onPlayer("player:final-wager", z.object({ amount: z.number().int().min(0).max(10_000_000) }), (g, id, { amount }) =>
       game.submitWager(g, id, amount),
     );
@@ -143,6 +146,22 @@ export function registerRealtime(io: Server) {
       "host:adjust",
       z.object({ contestantId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }),
       (g, { contestantId, delta }) => game.adjustScore(g, contestantId, delta),
+    );
+
+    // ---- host: clue timer and options
+    onHost("host:timer-start", z.object({}), (g) => {
+      const endsAt = game.startTimer(g);
+      // When time's up, close the buzzers (unless the timer was stopped or
+      // restarted in the meantime; expireTimer checks that).
+      setTimeout(() => {
+        if (game.expireTimer(g, endsAt)) broadcast(g);
+      }, endsAt - Date.now());
+    });
+    onHost("host:timer-stop", z.object({}), (g) => game.stopTimer(g));
+    onHost(
+      "host:set-options",
+      z.object({ hideQuestions: z.boolean().optional(), timerSeconds: z.number().int().optional() }),
+      (g, changes) => game.setOptions(g, changes),
     );
 
     // ---- host: mode and teams

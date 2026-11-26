@@ -50,9 +50,13 @@ export type ActiveClue = {
   clueId: number;
   categoryTitle: string;
   value: number;
-  question: string;
+  /** Missing for players while the clue is open in buzzer-only mode. */
+  question?: string;
   answer?: string;
 };
+
+export type ClueTimer = { remainingMs: number; durationMs: number; expired: boolean };
+export type GameOptions = { hideQuestions: boolean; timerSeconds: number };
 
 export type GameView = {
   code: string;
@@ -69,6 +73,8 @@ export type GameView = {
   contestants: Contestant[];
   phase: Phase;
   active: ActiveClue | null;
+  timer: ClueTimer | null;
+  options: GameOptions;
   /** Contestant ids in buzz order. */
   buzzOrder: string[];
   /** Contestant id -> name of the player who buzzed for them. */

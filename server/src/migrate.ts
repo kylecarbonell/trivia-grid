@@ -22,6 +22,10 @@ const MIGRATIONS = [
    )`,
   "CREATE INDEX IF NOT EXISTS game_teams_game_idx ON game_teams(game_id)",
   "ALTER TABLE game_players ADD COLUMN IF NOT EXISTS team_id TEXT REFERENCES game_teams(id) ON DELETE SET NULL",
+
+  // Host options: buzzer-only mode and clue timer length.
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS hide_questions BOOLEAN NOT NULL DEFAULT false",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS timer_seconds INT NOT NULL DEFAULT 10",
 ];
 
 export async function migrate() {

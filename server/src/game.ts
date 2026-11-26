@@ -4,6 +4,7 @@ import { pool } from "./db.js";
 import type {
   Board,
   Clue,
+  GameOptionsView,
   Contestant,
   FinalStage,
   FinalView,
@@ -60,7 +61,12 @@ export type GameState = {
   final: FinalState | null;
   /** Tail of this game's database write queue (see write()). */
   writes: Promise<void>;
+  options: GameOptionsView;
+  /** Host's countdown for the open clue. */
+  timer: { endsAt: number; durationMs: number; expired: boolean } | null;
 };
+
+export const TIMER_CHOICES = [5, 10, 15, 20, 30, 45, 60] as const;
 
 export class GameError extends Error {}
 
@@ -150,6 +156,8 @@ function freshState(id: number, code: string, hostKeyHash: string, board: Board,
     buzzersOpen: false,
     final: null,
     writes: Promise.resolve(),
+    options: { hideQuestions: false, timerSeconds: 10 },
+    timer: null,
   };
 }
 
@@ -165,8 +173,15 @@ export async function getGame(code: string): Promise<GameState | null> {
 }
 
 async function loadGame(code: string): Promise<GameState | null> {
-  const { rows } = await pool.query<{ id: number; board_id: number; host_key_hash: string; mode: Mode }>(
-    "SELECT id, board_id, host_key_hash, mode FROM games WHERE code = $1",
+  const { rows } = await pool.query<{
+    id: number;
+    board_id: number;
+    host_key_hash: string;
+    mode: Mode;
+    hide_questions: boolean;
+    timer_seconds: number;
+  }>(
+    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds FROM games WHERE code = $1",
     [code],
   );
   const row = rows[0];
@@ -175,6 +190,7 @@ async function loadGame(code: string): Promise<GameState | null> {
   if (!board) return null;
 
   const state = freshState(row.id, code, row.host_key_hash, board, row.mode === "teams" ? "teams" : "single");
+  state.options = { hideQuestions: row.hide_questions, timerSeconds: row.timer_seconds };
   const teams = await pool.query<Team>(
     "SELECT id, name, score, position FROM game_teams WHERE game_id = $1 ORDER BY position",
     [row.id],
@@ -281,6 +297,8 @@ function addScore(game: GameState, contestantId: string, delta: number) {
 export function viewFor(game: GameState, role: Role, viewerId?: string): GameView {
   const found = game.activeClueId === null ? null : findClue(game, game.activeClueId);
   const showAnswer = role === "host" || game.phase === "answer";
+  // Buzzer-only mode: players don't get the clue text until the answer is revealed.
+  const showQuestion = role === "host" || !game.options.hideQuestions || game.phase === "answer";
   const viewerContestant = viewerId ? contestantOf(game, viewerId) : null;
   return {
     code: game.code,
@@ -301,7 +319,7 @@ export function viewFor(game: GameState, role: Role, viewerId?: string): GameVie
           clueId: found.clue.id,
           categoryTitle: found.categoryTitle,
           value: found.clue.value,
-          question: found.clue.question,
+          ...(showQuestion ? { question: found.clue.question } : {}),
           ...(showAnswer ? { answer: found.clue.answer } : {}),
         }
       : null,
@@ -311,6 +329,14 @@ export function viewFor(game: GameState, role: Role, viewerId?: string): GameVie
     ),
     locked: [...game.locked],
     buzzersOpen: game.buzzersOpen,
+    timer: game.timer
+      ? {
+          remainingMs: Math.max(0, game.timer.endsAt - Date.now()),
+          durationMs: game.timer.durationMs,
+          expired: game.timer.expired,
+        }
+      : null,
+    options: { ...game.options },
     hasFinal: !!game.board.final,
     final: game.phase === "final" ? finalViewFor(game, role, viewerContestant) : null,
     ...(role === "player" && viewerId ? { you: { playerId: viewerId, contestantId: viewerContestant } } : {}),
@@ -381,13 +407,12 @@ export async function joinPlayer(game: GameState, name: string, playerId?: strin
   );
   if (taken) throw new GameError("That name is already taken in this game");
 
-  const teamId = game.mode === "teams" ? smallestTeam(game)?.id ?? null : null;
-  const player: Player = { id: randomUUID(), name, score: 0, connected: true, teamId };
-  await write(game, "add player", "INSERT INTO game_players (id, game_id, name, team_id) VALUES ($1, $2, $3, $4)", [
+  // In team mode, new players pick (or start) a team right after joining.
+  const player: Player = { id: randomUUID(), name, score: 0, connected: true, teamId: null };
+  await write(game, "add player", "INSERT INTO game_players (id, game_id, name) VALUES ($1, $2, $3)", [
     player.id,
     game.id,
     name,
-    teamId,
   ]);
   game.players.set(player.id, player);
   return player;
@@ -436,14 +461,8 @@ export async function setMode(game: GameState, mode: Mode) {
   game.mode = mode;
   await write(game, "set mode", "UPDATE games SET mode = $1 WHERE id = $2", [mode, game.id]);
   if (mode === "teams") {
+    // Players who aren't on a team yet will be asked to pick one.
     while (game.teams.size < 2) await addTeam(game);
-    // Put everyone who isn't on a team onto the smallest one.
-    for (const p of game.players.values()) {
-      if (!p.teamId || !game.teams.has(p.teamId)) {
-        p.teamId = smallestTeam(game)!.id;
-        savePlayerTeam(game, p);
-      }
-    }
   }
 }
 
@@ -451,6 +470,18 @@ export async function createTeam(game: GameState, name?: string) {
   if (game.mode !== "teams") throw new GameError("Switch to team mode first");
   if (hasStarted(game)) throw new GameError("Teams can't be added once the game has started");
   await addTeam(game, name);
+}
+
+/** Player: start a new team (before the first clue) and join it. */
+export async function createTeamAndJoin(game: GameState, playerId: string, name: string) {
+  if (game.mode !== "teams") throw new GameError("This game isn't in team mode");
+  if (hasStarted(game)) throw new GameError("New teams can't be started once the game is underway. Join one instead.");
+  const player = game.players.get(playerId);
+  if (!player) throw new GameError("Unknown player");
+  if (!name.trim()) throw new GameError("Give your team a name");
+  const team = await addTeam(game, name);
+  player.teamId = team.id;
+  savePlayerTeam(game, player);
 }
 
 export async function renameTeam(game: GameState, teamId: string, name: string) {
@@ -485,9 +516,11 @@ export async function removeTeam(game: GameState, teamId: string) {
  */
 export function setPlayerTeam(game: GameState, playerId: string, teamId: string) {
   if (game.mode !== "teams") throw new GameError("This game isn't in team mode");
-  if (game.phase !== "board") throw new GameError("Teams can only change between clues");
   const player = game.players.get(playerId);
   if (!player) throw new GameError("Unknown player");
+  // Someone without a team (a late arrival) can join at any time; switching
+  // waits until the board is showing.
+  if (player.teamId && game.phase !== "board") throw new GameError("Teams can only change between clues");
   if (!game.teams.has(teamId)) throw new GameError("Unknown team");
   player.teamId = teamId;
   savePlayerTeam(game, player);
@@ -505,6 +538,7 @@ export function openClue(game: GameState, clueId: number) {
   game.buzzedBy = new Map();
   game.locked = new Set();
   game.buzzersOpen = true;
+  game.timer = null;
 }
 
 /** Judge the contestant at the front of the buzz queue. */
@@ -528,6 +562,7 @@ export function revealAnswer(game: GameState) {
   if (game.phase !== "clue") throw new GameError("No clue is open");
   game.phase = "answer";
   game.buzzersOpen = false;
+  game.timer = null;
 }
 
 export function closeClue(game: GameState) {
@@ -544,6 +579,7 @@ export function closeClue(game: GameState) {
   game.buzzedBy = new Map();
   game.locked = new Set();
   game.buzzersOpen = false;
+  game.timer = null;
 }
 
 export function adjustScore(game: GameState, contestantId: string, delta: number) {
@@ -559,7 +595,53 @@ export function resetBoard(game: GameState) {
   game.buzzedBy = new Map();
   game.locked = new Set();
   game.buzzersOpen = false;
+  game.timer = null;
   save(game, "reset board", "DELETE FROM game_used_clues WHERE game_id = $1", [game.id]);
+}
+
+// ---------------------------------------------------------------- timer & options
+
+/**
+ * Host: start (or restart) the countdown on the open clue. Restarting reopens
+ * buzzers for anyone not locked out. Returns the end time, so the caller can
+ * schedule expireTimer().
+ */
+export function startTimer(game: GameState): number {
+  if (game.phase !== "clue") throw new GameError("Open a clue first");
+  const durationMs = game.options.timerSeconds * 1000;
+  game.timer = { endsAt: Date.now() + durationMs, durationMs, expired: false };
+  game.buzzersOpen = true;
+  return game.timer.endsAt;
+}
+
+/** Host: cancel the countdown. Buzzers stay as they are. */
+export function stopTimer(game: GameState) {
+  game.timer = null;
+}
+
+/**
+ * Time's up: close the buzzers. Ignored if the timer was stopped or restarted
+ * since (endsAt no longer matches). Returns true if anything changed.
+ */
+export function expireTimer(game: GameState, endsAt: number): boolean {
+  if (!game.timer || game.timer.endsAt !== endsAt || game.timer.expired) return false;
+  game.timer.expired = true;
+  game.buzzersOpen = false;
+  return true;
+}
+
+/** Host: change options. Takes effect immediately, mid-game included. */
+export async function setOptions(game: GameState, changes: Partial<GameOptionsView>) {
+  if (changes.timerSeconds !== undefined && !(TIMER_CHOICES as readonly number[]).includes(changes.timerSeconds)) {
+    throw new GameError("Pick one of the listed timer lengths");
+  }
+  game.options = { ...game.options, ...changes };
+  await write(
+    game,
+    "set options",
+    "UPDATE games SET hide_questions = $1, timer_seconds = $2 WHERE id = $3",
+    [game.options.hideQuestions, game.options.timerSeconds, game.id],
+  );
 }
 
 // ---------------------------------------------------------------- player actions

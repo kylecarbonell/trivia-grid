@@ -5,6 +5,7 @@
   import Board from "../components/Board.svelte";
   import FinalRound from "../components/FinalRound.svelte";
   import GameSettings from "../components/GameSettings.svelte";
+  import ClueTimerBar from "../components/ClueTimerBar.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -207,7 +208,19 @@
       <ClueCard active={view.active} phase={view.phase}>
         <div class="host-controls panel">
           {#if view.phase === "clue"}
+            {#if view.options.hideQuestions}
+              <p class="read-aloud"><span class="muted">Read this aloud. Players only see a buzzer.</span></p>
+            {/if}
             <p class="secret"><span class="muted">Answer (only you see this):</span> {view.active.answer}</p>
+            {#if view.timer}<ClueTimerBar timer={view.timer} />{/if}
+            <div class="row">
+              {#if view.timer}
+                <button onclick={() => act("host:timer-start")}>↻ Restart timer</button>
+                <button class="ghost" onclick={() => act("host:timer-stop")}>Stop timer</button>
+              {:else}
+                <button class="timer-btn" onclick={() => act("host:timer-start")}>⏱ Start timer ({view.options.timerSeconds}s)</button>
+              {/if}
+            </div>
             {#if answering}
               <p class="buzzed">
                 <strong>{nameOf(answering)}</strong> buzzed in
@@ -367,6 +380,13 @@
   .buzzed {
     font-size: 1.2rem;
     color: var(--accent);
+  }
+  .read-aloud {
+    font-size: 0.9rem;
+  }
+  .timer-btn {
+    background: linear-gradient(135deg, #6d5cff, #3fe4b0);
+    color: #0d1024;
   }
   .row {
     display: flex;

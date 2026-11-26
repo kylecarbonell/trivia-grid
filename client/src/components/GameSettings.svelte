@@ -15,6 +15,9 @@
   const teams = $derived(view.mode === "teams" ? view.contestants : []);
   // Players can move between teams any time the board is showing.
   const canMove = $derived(view.phase === "board");
+  const unassigned = $derived(view.players.filter((p) => !p.teamId || !teams.some((t) => t.id === p.teamId)));
+  // Must match TIMER_CHOICES on the server.
+  const TIMER_CHOICES = [5, 10, 15, 20, 30, 45, 60];
 
   async function run(event: string, payload?: object) {
     error = (await act(event, payload)) ?? "";
@@ -104,7 +107,7 @@
                 </label>
               {/if}
             {:else}
-              <span class="muted small">Nobody yet. New players join the smallest team.</span>
+              <span class="muted small">Nobody yet. Players pick a team after entering their name.</span>
             {/each}
           </div>
         </li>
@@ -114,6 +117,54 @@
       + Add team
     </button>
   {/if}
+
+  {#if view.mode === "teams" && unassigned.length}
+    <div class="unassigned">
+      <span class="muted small">Still picking a team:</span>
+      {#each unassigned as p (p.id)}
+        <label class="member">
+          <span>{p.name}</span>
+          <select
+            value=""
+            disabled={!canMove}
+            aria-label={`Put ${p.name} on a team`}
+            onchange={(e) => run("host:team-assign", { playerId: p.id, teamId: e.currentTarget.value })}
+          >
+            <option value="" disabled>Assign…</option>
+            {#each teams as option (option.id)}
+              <option value={option.id}>{option.name}</option>
+            {/each}
+          </select>
+        </label>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="head options-head">
+    <h3>Options</h3>
+    <span class="muted small">Change any time</span>
+  </div>
+  <label class="toggle">
+    <input
+      type="checkbox"
+      role="switch"
+      checked={view.options.hideQuestions}
+      onchange={(e) => run("host:set-options", { hideQuestions: e.currentTarget.checked })}
+    />
+    <span>
+      <strong>Hide questions</strong>
+      <small class="muted">Players only get the buzzer. You read each clue aloud; they see it once the answer is revealed.</small>
+    </span>
+  </label>
+  <label class="timer-len">
+    <span>Clue timer</span>
+    <select
+      value={view.options.timerSeconds}
+      onchange={(e) => run("host:set-options", { timerSeconds: Number(e.currentTarget.value) })}
+    >
+      {#each TIMER_CHOICES as s (s)}<option value={s}>{s} seconds</option>{/each}
+    </select>
+  </label>
 
   {#if error}<p class="error small">{error}</p>{/if}
 </section>
@@ -217,5 +268,50 @@
     max-width: 55%;
     padding: 0.2rem 0.35rem;
     font-size: 0.8rem;
+  }
+  .unassigned {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.5rem;
+    border-radius: 10px;
+    border: 1px dashed var(--border);
+  }
+  .options-head {
+    margin-top: 0.4rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .toggle {
+    display: flex;
+    flex-direction: row;
+    align-items: start;
+    gap: 0.6rem;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .toggle input {
+    width: auto;
+    margin-top: 0.2rem;
+    accent-color: var(--mint);
+    transform: scale(1.2);
+  }
+  .toggle span {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .toggle small {
+    font-size: 0.78rem;
+  }
+  .timer-len {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--text);
+  }
+  .timer-len select {
+    width: auto;
+    padding: 0.3rem 0.5rem;
   }
 </style>

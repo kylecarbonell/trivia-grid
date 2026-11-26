@@ -36,6 +36,9 @@ CREATE TABLE games (
   host_key_hash  TEXT NOT NULL,
   -- 'single' (everyone for themselves) or 'teams' (shared buzzer and score)
   mode           TEXT NOT NULL DEFAULT 'single',
+  -- buzzer-only mode: players don't see clue text, the host reads it aloud
+  hide_questions BOOLEAN NOT NULL DEFAULT false,
+  timer_seconds  INT NOT NULL DEFAULT 10,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

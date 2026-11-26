@@ -3,6 +3,8 @@
   import Board from "../components/Board.svelte";
   import FinalRound from "../components/FinalRound.svelte";
   import ClueCard from "../components/ClueCard.svelte";
+  import ClueTimerBar from "../components/ClueTimerBar.svelte";
+  import TeamPicker from "../components/TeamPicker.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
   import { connectGame, type GameSocket } from "../lib/socket";
@@ -39,7 +41,7 @@
     }
     if (pos > 0) return { tone: "wait", text: `${isTeams ? "Your team buzzed" : "Buzzed"}${who}: #${pos + 1} in line` };
     if (view.locked.includes(mySide)) return { tone: "out", text: `${isTeams ? "Your team is" : "You're"} locked out for this clue` };
-    if (!view.buzzersOpen) return { tone: "wait", text: "Buzzers closed" };
+    if (!view.buzzersOpen) return { tone: "out", text: view.timer?.expired ? "Time's up! Buzzers are closed" : "Buzzers closed" };
     return null;
   });
   const canBuzz = $derived(
@@ -127,6 +129,11 @@
       <button type="button" class="ghost" onclick={() => navigate("/")}>Back</button>
     </form>
   </main>
+{:else if view && isTeams && !mySide}
+  <!-- Team mode: after entering a name, join a team or start one. -->
+  <main class="page pick">
+    <TeamPicker {view} name={myName ?? name} act={actFinal} />
+  </main>
 {:else if view}
   <main class="page play">
     <header>
@@ -181,6 +188,7 @@
   {#if view.active}
     {#key view.active.clueId}
       <ClueCard active={view.active} phase={view.phase}>
+        {#if view.phase === "clue" && view.timer}<ClueTimerBar timer={view.timer} />{/if}
         {#if view.phase === "clue"}
           <button class="buzzer" onclick={buzz} disabled={!canBuzz}>
             BUZZ
@@ -207,6 +215,9 @@
   .play {
     display: grid;
     gap: 1rem;
+  }
+  .pick {
+    padding-top: 3rem;
   }
   header {
     display: flex;

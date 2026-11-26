@@ -107,13 +107,17 @@ If another Postgres is already installed on your machine and listening on `local
 
 The host can also nudge scores ±100 and reset the board.
 
+**Clue timer.** While a clue is open the host can press **⏱ Start timer**. Everyone sees the same countdown; when it hits zero the buzzers close ("Time's up!"). **Restart timer** starts it again and reopens the buzzers; **Stop timer** cancels it. The length (5–60 seconds, default 10) is under **Options** in the host panel.
+
+**Hide questions (buzzer-only mode).** Turn on **Hide questions** under **Options** and players' screens show only the category, value, countdown and a big buzzer ("Listen to the host"). The host reads each clue aloud; players see the question and answer once it's revealed. It can be switched on or off at any time, and only affects regular clues: the final round still shows its question, since players type an answer.
+
 ### Single or team mode
 
 The host picks **Single** or **Teams** when starting a game (Home page), and can switch in the host panel's **Game mode** section until the first clue is opened.
 
 - **Single:** everyone buzzes and scores for themselves.
 - **Teams:** 2–8 teams share one buzzer and one score. If anyone on a team buzzes, the whole team goes into the queue; the other members' buzzes are ignored, every member's screen says "Your team is up!", and the host sees which member pressed it. A wrong answer locks out the whole team for that clue.
-- New players join the smallest team. Players can switch teams themselves between clues, and the host can rename teams, add or remove them (before the first clue), and move players.
+- After entering their name, players pick a team: join one of the existing teams, or (before the first clue) start a new one with their own name. Someone who arrives mid-game can join an existing team at any time; switching teams waits until between clues. The host can rename teams, add or remove them (before the first clue), move players, and assign anyone still picking.
 - In the final round, each team with points plays as one: any member can set or change the team's wager and answer, and teammates see what's currently entered and who entered it.
 
 ### Final round
@@ -159,8 +163,8 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 
 ### Socket events
 
-Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
-Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:final-wager {amount}`, `player:final-answer {response}`
+Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
+Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
 ## Project layout
@@ -168,7 +172,7 @@ Server → client: `state` (a `GameView`, different for host and players)
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules: buzzing, teams, final round), boards.ts, db.ts, migrate.ts
-client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,FinalRound,GameSettings,Scoreboard,AdminKeyPrompt}.svelte
+client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,Scoreboard,TeamPicker,AdminKeyPrompt}.svelte
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

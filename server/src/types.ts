@@ -29,6 +29,14 @@ export type Role = "host" | "player";
 /** single: everyone plays for themselves · teams: players share a team buzzer and score */
 export type Mode = "single" | "teams";
 
+/** Host settings that can change at any time during a game. */
+export type GameOptionsView = {
+  /** Players see only the category, value and buzzer; the host reads clues aloud. */
+  hideQuestions: boolean;
+  /** Length of the host's clue timer. */
+  timerSeconds: number;
+};
+
 /** board: picking a tile · clue: question showing, buzzers live · answer: answer revealed · final: final round */
 export type Phase = "board" | "clue" | "answer" | "final";
 
@@ -126,9 +134,13 @@ export type GameView = {
     clueId: number;
     categoryTitle: string;
     value: number;
-    question: string;
+    /** Left out for players while the clue is open if the host hides questions. */
+    question?: string;
     answer?: string;
   } | null;
+  /** Host-controlled countdown for the open clue. */
+  timer: { remainingMs: number; durationMs: number; expired: boolean } | null;
+  options: GameOptionsView;
   /** Contestant ids in the order they buzzed; the first is the one answering. */
   buzzOrder: string[];
   /** Contestant id -> name of the player who pressed the buzzer for them. */

@@ -42,7 +42,14 @@
         {/if}
       </div>
       <div class="face back">
-        <p>{active.question}</p>
+        {#if active.question !== undefined}
+          <p>{active.question}</p>
+        {:else}
+          <!-- Buzzer-only mode: the host reads the clue aloud. -->
+          <span class="listen" aria-hidden="true">🎤</span>
+          <p>Listen to the host</p>
+          <small>Buzz when you know it</small>
+        {/if}
       </div>
     </div>
 
@@ -133,6 +140,9 @@
   .back {
     background: linear-gradient(160deg, #3a2fa6 0%, #20186b 100%);
     transform: rotateY(180deg);
+  }
+  .listen {
+    font-size: clamp(2rem, 8vw, 3.5rem);
   }
 
   .controls {
