@@ -1,19 +1,39 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { loadBoard } from "./boards.js";
 import { pool } from "./db.js";
-import type { Board, Clue, FinalStage, FinalView, GameView, Phase, Player, Role } from "./types.js";
+import type {
+  Board,
+  Clue,
+  Contestant,
+  FinalStage,
+  FinalView,
+  GameView,
+  Mode,
+  Phase,
+  Player,
+  Role,
+  Team,
+} from "./types.js";
 
-/** How long players have to type a final round answer. */
+/** How long contestants have to type a final round answer. */
 export const FINAL_ANSWER_MS = 30_000;
 /** Answers that arrive just after the deadline (network lag) still count. */
 const FINAL_GRACE_MS = 1_500;
 
+export const MAX_TEAMS = 8;
+// Default team names, in order. Colours on screen follow the same order.
+const TEAM_NAMES = ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Pink", "Teal"];
+
+/** All final round maps are keyed by contestant id (player id or team id). */
 type FinalState = {
   stage: FinalStage;
-  /** Player ids taking part (had points when the round started), lowest score first. */
+  /** Contestants taking part (had points when the round started), lowest score first. */
   order: string[];
   wagers: Map<string, number>;
   responses: Map<string, string>;
+  /** Which player last set the wager / answer (matters in team mode). */
+  wagerBy: Map<string, string>;
+  responseBy: Map<string, string>;
   deadline: number | null;
   revealed: Set<string>;
   judged: Map<string, boolean>;
@@ -24,14 +44,22 @@ export type GameState = {
   code: string;
   hostKeyHash: string;
   board: Board;
+  mode: Mode;
   players: Map<string, Player>;
+  teams: Map<string, Team>;
   used: Set<number>;
   phase: Phase;
   activeClueId: number | null;
+  /** Contestant ids, in buzz order. */
   buzzOrder: string[];
+  /** Contestant id -> player id that pressed the buzzer. */
+  buzzedBy: Map<string, string>;
+  /** Contestant ids locked out of the current clue. */
   locked: Set<string>;
   buzzersOpen: boolean;
   final: FinalState | null;
+  /** Tail of this game's database write queue (see write()). */
+  writes: Promise<void>;
 };
 
 export class GameError extends Error {}
@@ -54,7 +82,30 @@ function logDbError(action: string) {
   return (err: unknown) => console.error(`[db] ${action} failed`, err);
 }
 
-export async function createGame(boardId: number): Promise<{ code: string; hostKey: string }> {
+/**
+ * Run a database write for this game after all earlier ones have finished.
+ * Game state changes in memory immediately; writes are queued so they reach
+ * Postgres in the same order (otherwise two quick changes, like switching
+ * teams twice, could land out of order and the older value would stick).
+ * Rejects if this write fails; the queue carries on either way.
+ */
+function write(game: GameState, label: string, sql: string, params: unknown[]): Promise<void> {
+  const run = game.writes.then(() => pool.query(sql, params)).then(() => undefined);
+  game.writes = run.catch(logDbError(label));
+  return run;
+}
+
+/** Queue a write without waiting for it (failures are logged). */
+function save(game: GameState, label: string, sql: string, params: unknown[]) {
+  write(game, label, sql, params).catch(() => {});
+}
+
+export type GameOptions = { mode: Mode; teamCount: number };
+
+export async function createGame(
+  boardId: number,
+  options: GameOptions = { mode: "single", teamCount: 2 },
+): Promise<{ code: string; hostKey: string }> {
   const board = await loadBoard(boardId);
   if (!board) throw new GameError("Board not found");
   if (board.categories.length === 0) throw new GameError("Board has no categories");
@@ -65,32 +116,40 @@ export async function createGame(boardId: number): Promise<{ code: string; hostK
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = makeCode();
     const { rows } = await pool.query<{ id: number }>(
-      `INSERT INTO games (code, board_id, host_key_hash) VALUES ($1, $2, $3)
+      `INSERT INTO games (code, board_id, host_key_hash, mode) VALUES ($1, $2, $3, $4)
        ON CONFLICT (code) DO NOTHING RETURNING id`,
-      [code, boardId, hostKeyHash],
+      [code, boardId, hostKeyHash, options.mode],
     );
     if (rows[0]) {
-      games.set(code, freshState(rows[0].id, code, hostKeyHash, board));
+      const state = freshState(rows[0].id, code, hostKeyHash, board, options.mode);
+      if (options.mode === "teams") {
+        for (let i = 0; i < Math.min(Math.max(options.teamCount, 2), MAX_TEAMS); i++) await addTeam(state);
+      }
+      games.set(code, state);
       return { code, hostKey };
     }
   }
   throw new Error("Could not allocate a game code");
 }
 
-function freshState(id: number, code: string, hostKeyHash: string, board: Board): GameState {
+function freshState(id: number, code: string, hostKeyHash: string, board: Board, mode: Mode): GameState {
   return {
     id,
     code,
     hostKeyHash,
     board,
+    mode,
     players: new Map(),
+    teams: new Map(),
     used: new Set(),
     phase: "board",
     activeClueId: null,
     buzzOrder: [],
+    buzzedBy: new Map(),
     locked: new Set(),
     buzzersOpen: false,
     final: null,
+    writes: Promise.resolve(),
   };
 }
 
@@ -106,8 +165,8 @@ export async function getGame(code: string): Promise<GameState | null> {
 }
 
 async function loadGame(code: string): Promise<GameState | null> {
-  const { rows } = await pool.query<{ id: number; board_id: number; host_key_hash: string }>(
-    "SELECT id, board_id, host_key_hash FROM games WHERE code = $1",
+  const { rows } = await pool.query<{ id: number; board_id: number; host_key_hash: string; mode: Mode }>(
+    "SELECT id, board_id, host_key_hash, mode FROM games WHERE code = $1",
     [code],
   );
   const row = rows[0];
@@ -115,12 +174,19 @@ async function loadGame(code: string): Promise<GameState | null> {
   const board = await loadBoard(row.board_id);
   if (!board) return null;
 
-  const state = freshState(row.id, code, row.host_key_hash, board);
-  const players = await pool.query<{ id: string; name: string; score: number }>(
-    "SELECT id, name, score FROM game_players WHERE game_id = $1 ORDER BY joined_at",
+  const state = freshState(row.id, code, row.host_key_hash, board, row.mode === "teams" ? "teams" : "single");
+  const teams = await pool.query<Team>(
+    "SELECT id, name, score, position FROM game_teams WHERE game_id = $1 ORDER BY position",
     [row.id],
   );
-  for (const p of players.rows) state.players.set(p.id, { ...p, connected: false });
+  for (const t of teams.rows) state.teams.set(t.id, t);
+  const players = await pool.query<{ id: string; name: string; score: number; team_id: string | null }>(
+    "SELECT id, name, score, team_id FROM game_players WHERE game_id = $1 ORDER BY joined_at",
+    [row.id],
+  );
+  for (const p of players.rows) {
+    state.players.set(p.id, { id: p.id, name: p.name, score: p.score, teamId: p.team_id, connected: false });
+  }
   const used = await pool.query<{ clue_id: number }>(
     "SELECT clue_id FROM game_used_clues WHERE game_id = $1",
     [row.id],
@@ -145,12 +211,82 @@ function findClue(game: GameState, clueId: number): { clue: Clue; categoryTitle:
   return null;
 }
 
-export function viewFor(game: GameState, role: Role): GameView {
+/** Mode and teams are locked once the first clue has been opened. */
+export function hasStarted(game: GameState): boolean {
+  return game.used.size > 0 || game.phase !== "board";
+}
+
+// ---------------------------------------------------------------- contestants
+
+function sortedTeams(game: GameState): Team[] {
+  return [...game.teams.values()].sort((a, b) => a.position - b.position);
+}
+
+/** Players in single mode, teams in team mode. */
+export function contestants(game: GameState): Contestant[] {
+  if (game.mode === "single") {
+    return [...game.players.values()].map((p) => ({
+      id: p.id,
+      name: p.name,
+      score: p.score,
+      memberIds: [p.id],
+      teamIndex: -1,
+    }));
+  }
+  return sortedTeams(game).map((t, i) => ({
+    id: t.id,
+    name: t.name,
+    score: t.score,
+    memberIds: [...game.players.values()].filter((p) => p.teamId === t.id).map((p) => p.id),
+    teamIndex: i,
+  }));
+}
+
+/** The contestant a player plays for, or null (e.g. a player without a team). */
+export function contestantOf(game: GameState, playerId: string): string | null {
+  const p = game.players.get(playerId);
+  if (!p) return null;
+  if (game.mode === "single") return p.id;
+  return p.teamId && game.teams.has(p.teamId) ? p.teamId : null;
+}
+
+function contestantName(game: GameState, id: string): string {
+  return (game.mode === "single" ? game.players.get(id)?.name : game.teams.get(id)?.name) ?? "?";
+}
+
+function contestantScore(game: GameState, id: string): number {
+  return (game.mode === "single" ? game.players.get(id)?.score : game.teams.get(id)?.score) ?? 0;
+}
+
+function addScore(game: GameState, contestantId: string, delta: number) {
+  if (game.mode === "teams") {
+    const t = game.teams.get(contestantId);
+    if (!t) throw new GameError("Unknown team");
+    t.score += delta;
+    save(game, "team score update", "UPDATE game_teams SET score = $1 WHERE id = $2", [t.score, t.id]);
+    return;
+  }
+  const p = game.players.get(contestantId);
+  if (!p) throw new GameError("Unknown player");
+  p.score += delta;
+  save(game, "score update", "UPDATE game_players SET score = $1 WHERE id = $2", [p.score, p.id]);
+}
+
+// ---------------------------------------------------------------- views
+
+/**
+ * `viewerId` personalises a player's view: which side they're on, and their
+ * own side's final round wager and answer.
+ */
+export function viewFor(game: GameState, role: Role, viewerId?: string): GameView {
   const found = game.activeClueId === null ? null : findClue(game, game.activeClueId);
   const showAnswer = role === "host" || game.phase === "answer";
+  const viewerContestant = viewerId ? contestantOf(game, viewerId) : null;
   return {
     code: game.code,
     role,
+    mode: game.mode,
+    started: hasStarted(game),
     boardTitle: game.board.title,
     categories: game.board.categories.map((cat) => ({
       id: cat.id,
@@ -158,6 +294,7 @@ export function viewFor(game: GameState, role: Role): GameView {
       clues: cat.clues.map((c) => ({ id: c.id, value: c.value, used: game.used.has(c.id) })),
     })),
     players: [...game.players.values()],
+    contestants: contestants(game),
     phase: game.phase,
     active: found
       ? {
@@ -169,24 +306,39 @@ export function viewFor(game: GameState, role: Role): GameView {
         }
       : null,
     buzzOrder: game.buzzOrder,
+    buzzedBy: Object.fromEntries(
+      [...game.buzzedBy].map(([cid, pid]) => [cid, game.players.get(pid)?.name ?? "?"]),
+    ),
     locked: [...game.locked],
     buzzersOpen: game.buzzersOpen,
     hasFinal: !!game.board.final,
-    final: game.phase === "final" ? finalViewFor(game, role) : null,
+    final: game.phase === "final" ? finalViewFor(game, role, viewerContestant) : null,
+    ...(role === "player" && viewerId ? { you: { playerId: viewerId, contestantId: viewerContestant } } : {}),
   };
 }
 
 /**
- * What each side may see of the final round. Players never see each other's
+ * What each side may see of the final round. Players never see other sides'
  * wagers or answers until the host reveals them, nor the correct answer until
- * the round is over.
+ * the round is over. They do see their own side's entries (so teammates stay
+ * in sync).
  */
-function finalViewFor(game: GameState, role: Role): FinalView | null {
+function finalViewFor(game: GameState, role: Role, viewerContestant: string | null): FinalView | null {
   const f = game.final;
   const clue = game.board.final;
   if (!f || !clue) return null;
   const isHost = role === "host";
   const pastWager = f.stage !== "wager";
+  const nameOf = (pid: string | undefined) => (pid ? game.players.get(pid)?.name : undefined);
+  const mine =
+    !isHost && viewerContestant && f.order.includes(viewerContestant)
+      ? {
+          wager: f.wagerBy.has(viewerContestant) ? f.wagers.get(viewerContestant) : undefined,
+          wagerBy: nameOf(f.wagerBy.get(viewerContestant)),
+          response: f.responses.get(viewerContestant),
+          responseBy: nameOf(f.responseBy.get(viewerContestant)),
+        }
+      : undefined;
   return {
     stage: f.stage,
     category: clue.category,
@@ -194,21 +346,23 @@ function finalViewFor(game: GameState, role: Role): FinalView | null {
     ...(isHost || f.stage === "done" ? { answer: clue.answer } : {}),
     remainingMs: f.stage === "answer" && f.deadline ? Math.max(0, f.deadline - Date.now()) : null,
     durationMs: FINAL_ANSWER_MS,
-    participants: f.order.map((playerId) => {
-      const revealed = f.revealed.has(playerId);
-      const showWager = (isHost && f.wagers.has(playerId)) || revealed;
+    participants: f.order.map((id) => {
+      const revealed = f.revealed.has(id);
+      // "wagered" means someone chose a wager, not the automatic 0 added when the question is shown.
+      const showWager = (isHost && f.wagers.has(id)) || revealed;
       const showResponse = (isHost && (f.stage === "reveal" || f.stage === "done")) || revealed;
       return {
-        playerId,
-        name: game.players.get(playerId)?.name ?? "?",
-        wagered: f.wagers.has(playerId),
-        answered: f.responses.has(playerId),
+        contestantId: id,
+        name: contestantName(game, id),
+        wagered: f.wagerBy.has(id),
+        answered: f.responses.has(id),
         revealed,
-        ...(showWager ? { wager: f.wagers.get(playerId) ?? 0 } : {}),
-        ...(showResponse ? { response: f.responses.get(playerId) ?? "" } : {}),
-        correct: f.judged.has(playerId) ? f.judged.get(playerId)! : null,
+        ...(showWager ? { wager: f.wagers.get(id) ?? 0 } : {}),
+        ...(showResponse ? { response: f.responses.get(id) ?? "" } : {}),
+        correct: f.judged.has(id) ? f.judged.get(id)! : null,
       };
     }),
+    ...(mine ? { mine } : {}),
   };
 }
 
@@ -227,11 +381,13 @@ export async function joinPlayer(game: GameState, name: string, playerId?: strin
   );
   if (taken) throw new GameError("That name is already taken in this game");
 
-  const player: Player = { id: randomUUID(), name, score: 0, connected: true };
-  await pool.query("INSERT INTO game_players (id, game_id, name) VALUES ($1, $2, $3)", [
+  const teamId = game.mode === "teams" ? smallestTeam(game)?.id ?? null : null;
+  const player: Player = { id: randomUUID(), name, score: 0, connected: true, teamId };
+  await write(game, "add player", "INSERT INTO game_players (id, game_id, name, team_id) VALUES ($1, $2, $3, $4)", [
     player.id,
     game.id,
     name,
+    teamId,
   ]);
   game.players.set(player.id, player);
   return player;
@@ -242,13 +398,99 @@ export function setConnected(game: GameState, playerId: string, connected: boole
   if (p) p.connected = connected;
 }
 
-function addScore(game: GameState, playerId: string, delta: number) {
-  const p = game.players.get(playerId);
-  if (!p) throw new GameError("Unknown player");
-  p.score += delta;
-  pool
-    .query("UPDATE game_players SET score = $1 WHERE id = $2", [p.score, p.id])
-    .catch(logDbError("score update"));
+// ---------------------------------------------------------------- teams & mode
+
+function smallestTeam(game: GameState): Team | undefined {
+  const counts = new Map<string, number>();
+  for (const p of game.players.values()) if (p.teamId) counts.set(p.teamId, (counts.get(p.teamId) ?? 0) + 1);
+  return sortedTeams(game).sort((a, b) => (counts.get(a.id) ?? 0) - (counts.get(b.id) ?? 0) || a.position - b.position)[0];
+}
+
+async function addTeam(game: GameState, name?: string): Promise<Team> {
+  if (game.teams.size >= MAX_TEAMS) throw new GameError(`At most ${MAX_TEAMS} teams`);
+  const usedNames = new Set([...game.teams.values()].map((t) => t.name.toLowerCase()));
+  const defaultName =
+    TEAM_NAMES.map((c) => `${c} Team`).find((n) => !usedNames.has(n.toLowerCase())) ?? `Team ${game.teams.size + 1}`;
+  const finalName = name?.trim() || defaultName;
+  if (usedNames.has(finalName.toLowerCase())) throw new GameError("Another team already has that name");
+  const position = Math.max(-1, ...[...game.teams.values()].map((t) => t.position)) + 1;
+  const team: Team = { id: randomUUID(), name: finalName, score: 0, position };
+  await write(game, "add team", "INSERT INTO game_teams (id, game_id, name, position) VALUES ($1, $2, $3, $4)", [
+    team.id,
+    game.id,
+    team.name,
+    position,
+  ]);
+  game.teams.set(team.id, team);
+  return team;
+}
+
+function savePlayerTeam(game: GameState, player: Player) {
+  save(game, "player team update", "UPDATE game_players SET team_id = $1 WHERE id = $2", [player.teamId, player.id]);
+}
+
+/** Host: switch between single and team play. Only before the first clue. */
+export async function setMode(game: GameState, mode: Mode) {
+  if (hasStarted(game)) throw new GameError("The mode can't change once the game has started");
+  if (game.mode === mode) return;
+  game.mode = mode;
+  await write(game, "set mode", "UPDATE games SET mode = $1 WHERE id = $2", [mode, game.id]);
+  if (mode === "teams") {
+    while (game.teams.size < 2) await addTeam(game);
+    // Put everyone who isn't on a team onto the smallest one.
+    for (const p of game.players.values()) {
+      if (!p.teamId || !game.teams.has(p.teamId)) {
+        p.teamId = smallestTeam(game)!.id;
+        savePlayerTeam(game, p);
+      }
+    }
+  }
+}
+
+export async function createTeam(game: GameState, name?: string) {
+  if (game.mode !== "teams") throw new GameError("Switch to team mode first");
+  if (hasStarted(game)) throw new GameError("Teams can't be added once the game has started");
+  await addTeam(game, name);
+}
+
+export async function renameTeam(game: GameState, teamId: string, name: string) {
+  const team = game.teams.get(teamId);
+  if (!team) throw new GameError("Unknown team");
+  const clean = name.trim();
+  if (!clean) throw new GameError("Team name can't be empty");
+  const clash = [...game.teams.values()].some((t) => t.id !== teamId && t.name.toLowerCase() === clean.toLowerCase());
+  if (clash) throw new GameError("Another team already has that name");
+  team.name = clean;
+  await write(game, "rename team", "UPDATE game_teams SET name = $1 WHERE id = $2", [clean, teamId]);
+}
+
+/** Host: delete a team. Its players move to the smallest remaining team. */
+export async function removeTeam(game: GameState, teamId: string) {
+  if (!game.teams.has(teamId)) throw new GameError("Unknown team");
+  if (hasStarted(game)) throw new GameError("Teams can't be removed once the game has started");
+  if (game.teams.size <= 2) throw new GameError("Team mode needs at least 2 teams");
+  game.teams.delete(teamId);
+  await write(game, "remove team", "DELETE FROM game_teams WHERE id = $1", [teamId]);
+  for (const p of game.players.values()) {
+    if (p.teamId === teamId) {
+      p.teamId = smallestTeam(game)!.id;
+      savePlayerTeam(game, p);
+    }
+  }
+}
+
+/**
+ * Move a player to a team (the player themselves, or the host). Only between
+ * clues, so nobody can hop teams to buzz again on the same clue.
+ */
+export function setPlayerTeam(game: GameState, playerId: string, teamId: string) {
+  if (game.mode !== "teams") throw new GameError("This game isn't in team mode");
+  if (game.phase !== "board") throw new GameError("Teams can only change between clues");
+  const player = game.players.get(playerId);
+  if (!player) throw new GameError("Unknown player");
+  if (!game.teams.has(teamId)) throw new GameError("Unknown team");
+  player.teamId = teamId;
+  savePlayerTeam(game, player);
 }
 
 // ---------------------------------------------------------------- host actions
@@ -260,23 +502,24 @@ export function openClue(game: GameState, clueId: number) {
   game.phase = "clue";
   game.activeClueId = clueId;
   game.buzzOrder = [];
+  game.buzzedBy = new Map();
   game.locked = new Set();
   game.buzzersOpen = true;
 }
 
-/** Judge the player at the front of the buzz queue. */
+/** Judge the contestant at the front of the buzz queue. */
 export function judge(game: GameState, correct: boolean) {
   if (game.phase !== "clue" || game.activeClueId === null) throw new GameError("No clue is open");
-  const playerId = game.buzzOrder[0];
-  if (!playerId) throw new GameError("Nobody has buzzed in");
+  const contestantId = game.buzzOrder[0];
+  if (!contestantId) throw new GameError("Nobody has buzzed in");
   const { clue } = findClue(game, game.activeClueId)!;
 
   if (correct) {
-    addScore(game, playerId, clue.value);
+    addScore(game, contestantId, clue.value);
     revealAnswer(game);
   } else {
-    addScore(game, playerId, -clue.value);
-    game.locked.add(playerId);
+    addScore(game, contestantId, -clue.value);
+    game.locked.add(contestantId);
     game.buzzOrder = game.buzzOrder.slice(1);
   }
 }
@@ -291,21 +534,20 @@ export function closeClue(game: GameState) {
   if (game.activeClueId === null) throw new GameError("No clue is open");
   const clueId = game.activeClueId;
   game.used.add(clueId);
-  pool
-    .query(
-      "INSERT INTO game_used_clues (game_id, clue_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-      [game.id, clueId],
-    )
-    .catch(logDbError("mark clue used"));
+  save(game, "mark clue used", "INSERT INTO game_used_clues (game_id, clue_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
+    game.id,
+    clueId,
+  ]);
   game.phase = "board";
   game.activeClueId = null;
   game.buzzOrder = [];
+  game.buzzedBy = new Map();
   game.locked = new Set();
   game.buzzersOpen = false;
 }
 
-export function adjustScore(game: GameState, playerId: string, delta: number) {
-  addScore(game, playerId, delta);
+export function adjustScore(game: GameState, contestantId: string, delta: number) {
+  addScore(game, contestantId, delta);
 }
 
 export function resetBoard(game: GameState) {
@@ -314,21 +556,25 @@ export function resetBoard(game: GameState) {
   game.phase = "board";
   game.activeClueId = null;
   game.buzzOrder = [];
+  game.buzzedBy = new Map();
   game.locked = new Set();
   game.buzzersOpen = false;
-  pool
-    .query("DELETE FROM game_used_clues WHERE game_id = $1", [game.id])
-    .catch(logDbError("reset board"));
+  save(game, "reset board", "DELETE FROM game_used_clues WHERE game_id = $1", [game.id]);
 }
 
 // ---------------------------------------------------------------- player actions
 
-/** Returns true if the buzz was accepted. */
+/**
+ * Returns true if the buzz was accepted. In team mode any member's buzz
+ * queues the whole team; later buzzes from teammates are ignored.
+ */
 export function buzz(game: GameState, playerId: string): boolean {
   if (!game.buzzersOpen) return false;
-  if (game.locked.has(playerId) || game.buzzOrder.includes(playerId)) return false;
-  if (!game.players.has(playerId)) return false;
-  game.buzzOrder = [...game.buzzOrder, playerId];
+  const contestantId = contestantOf(game, playerId);
+  if (!contestantId) return false;
+  if (game.locked.has(contestantId) || game.buzzOrder.includes(contestantId)) return false;
+  game.buzzOrder = [...game.buzzOrder, contestantId];
+  game.buzzedBy.set(contestantId, playerId);
   return true;
 }
 
@@ -340,14 +586,25 @@ function requireFinal(game: GameState, stage: FinalStage): FinalState {
   return game.final;
 }
 
-/** Host: begin the final round. Players with points take part; everyone else watches. */
+/** The contestant a player acts for in the final round. */
+function finalContestant(game: GameState, f: FinalState, playerId: string, verb: string): string {
+  const id = contestantOf(game, playerId);
+  if (!id || !f.order.includes(id)) {
+    throw new GameError(
+      game.mode === "teams" ? `Your team needs points to ${verb} in the final round` : `You need points to ${verb} in the final round`,
+    );
+  }
+  return id;
+}
+
+/** Host: begin the final round. Contestants with points take part; everyone else watches. */
 export function startFinal(game: GameState) {
   if (!game.board.final) throw new GameError("This board has no final round. Add one in the board editor.");
   if (game.phase !== "board") throw new GameError("Close the current clue first");
-  const order = [...game.players.values()]
-    .filter((p) => p.score > 0)
+  const order = contestants(game)
+    .filter((c) => c.score > 0)
     .sort((a, b) => a.score - b.score)
-    .map((p) => p.id);
+    .map((c) => c.id);
   if (order.length === 0) throw new GameError("Nobody has points to wager yet");
   game.phase = "final";
   game.final = {
@@ -355,6 +612,8 @@ export function startFinal(game: GameState) {
     order,
     wagers: new Map(),
     responses: new Map(),
+    wagerBy: new Map(),
+    responseBy: new Map(),
     deadline: null,
     revealed: new Set(),
     judged: new Map(),
@@ -368,15 +627,16 @@ export function cancelFinal(game: GameState) {
   game.final = null;
 }
 
-/** Player: bet between 0 and their current score. Can be changed until the question is shown. */
+/** Bet between 0 and your side's score. Any teammate can set or change it until the question is shown. */
 export function submitWager(game: GameState, playerId: string, amount: number) {
   const f = requireFinal(game, "wager");
-  if (!f.order.includes(playerId)) throw new GameError("You need points to play the final round");
-  const score = game.players.get(playerId)?.score ?? 0;
+  const id = finalContestant(game, f, playerId, "wager");
+  const score = contestantScore(game, id);
   if (!Number.isInteger(amount) || amount < 0 || amount > score) {
     throw new GameError(`Wager must be a whole number from 0 to ${score}`);
   }
-  f.wagers.set(playerId, amount);
+  f.wagers.set(id, amount);
+  f.wagerBy.set(id, playerId);
 }
 
 /** Host: show the question and start the answer timer. Anyone who didn't wager bets 0. */
@@ -388,12 +648,13 @@ export function revealFinalQuestion(game: GameState): number {
   return f.deadline;
 }
 
-/** Player: type an answer. Can be changed until time runs out. */
+/** Type an answer for your side. Any teammate can change it until time runs out. */
 export function submitFinalResponse(game: GameState, playerId: string, response: string) {
   const f = requireFinal(game, "answer");
-  if (!f.order.includes(playerId)) throw new GameError("You're not in the final round");
+  const id = finalContestant(game, f, playerId, "answer");
   if (f.deadline && Date.now() > f.deadline + FINAL_GRACE_MS) throw new GameError("Time's up");
-  f.responses.set(playerId, response.trim().slice(0, 200));
+  f.responses.set(id, response.trim().slice(0, 200));
+  f.responseBy.set(id, playerId);
 }
 
 /** Host (or the timer): stop taking answers and move to the reveal. */
@@ -403,21 +664,21 @@ export function lockFinalResponses(game: GameState) {
   f.deadline = null;
 }
 
-/** Host: show one player's answer and wager to everyone. */
-export function revealFinalResponse(game: GameState, playerId: string) {
+/** Host: show one contestant's answer and wager to everyone. */
+export function revealFinalResponse(game: GameState, contestantId: string) {
   const f = requireFinal(game, "reveal");
-  if (!f.order.includes(playerId)) throw new GameError("That player isn't in the final round");
-  f.revealed.add(playerId);
+  if (!f.order.includes(contestantId)) throw new GameError("They aren't in the final round");
+  f.revealed.add(contestantId);
 }
 
 /** Host: mark a revealed answer right (+wager) or wrong (-wager). */
-export function judgeFinal(game: GameState, playerId: string, correct: boolean) {
+export function judgeFinal(game: GameState, contestantId: string, correct: boolean) {
   const f = requireFinal(game, "reveal");
-  if (!f.revealed.has(playerId)) throw new GameError("Reveal that answer first");
-  if (f.judged.has(playerId)) throw new GameError("That answer was already judged");
-  const wager = f.wagers.get(playerId) ?? 0;
-  f.judged.set(playerId, correct);
-  addScore(game, playerId, correct ? wager : -wager);
+  if (!f.revealed.has(contestantId)) throw new GameError("Reveal that answer first");
+  if (f.judged.has(contestantId)) throw new GameError("That answer was already judged");
+  const wager = f.wagers.get(contestantId) ?? 0;
+  f.judged.set(contestantId, correct);
+  addScore(game, contestantId, correct ? wager : -wager);
 }
 
 /** Host: show final standings. Every answer must be revealed and judged first. */
@@ -425,7 +686,7 @@ export function finishFinal(game: GameState) {
   const f = requireFinal(game, "reveal");
   const pending = f.order.filter((id) => !f.judged.has(id));
   if (pending.length) {
-    const names = pending.map((id) => game.players.get(id)?.name ?? "?").join(", ");
+    const names = pending.map((id) => contestantName(game, id)).join(", ");
     throw new GameError(`Judge every answer first (still waiting on ${names})`);
   }
   f.stage = "done";

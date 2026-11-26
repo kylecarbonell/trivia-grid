@@ -10,6 +10,18 @@ const MIGRATIONS = [
   "ALTER TABLE boards ADD COLUMN IF NOT EXISTS final_category TEXT",
   "ALTER TABLE boards ADD COLUMN IF NOT EXISTS final_question TEXT",
   "ALTER TABLE boards ADD COLUMN IF NOT EXISTS final_answer TEXT",
+
+  // Team mode: players share a team's buzzer and score.
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'single'",
+  `CREATE TABLE IF NOT EXISTS game_teams (
+     id        TEXT PRIMARY KEY,
+     game_id   INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+     name      TEXT NOT NULL,
+     score     INT NOT NULL DEFAULT 0,
+     position  INT NOT NULL
+   )`,
+  "CREATE INDEX IF NOT EXISTS game_teams_game_idx ON game_teams(game_id)",
+  "ALTER TABLE game_players ADD COLUMN IF NOT EXISTS team_id TEXT REFERENCES game_teams(id) ON DELETE SET NULL",
 ];
 
 export async function migrate() {

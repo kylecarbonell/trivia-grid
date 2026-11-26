@@ -34,14 +34,27 @@ CREATE TABLE games (
   code           TEXT NOT NULL UNIQUE,
   board_id       INT NOT NULL REFERENCES boards(id),
   host_key_hash  TEXT NOT NULL,
+  -- 'single' (everyone for themselves) or 'teams' (shared buzzer and score)
+  mode           TEXT NOT NULL DEFAULT 'single',
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE game_teams (
+  id        TEXT PRIMARY KEY,
+  game_id   INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  name      TEXT NOT NULL,
+  score     INT NOT NULL DEFAULT 0,
+  position  INT NOT NULL
+);
+CREATE INDEX game_teams_game_idx ON game_teams(game_id);
 
 CREATE TABLE game_players (
   id         TEXT PRIMARY KEY,
   game_id    INT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   name       TEXT NOT NULL,
+  -- single mode only; in team mode the team holds the score
   score      INT NOT NULL DEFAULT 0,
+  team_id    TEXT REFERENCES game_teams(id) ON DELETE SET NULL,
   joined_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX game_players_game_idx ON game_players(game_id);

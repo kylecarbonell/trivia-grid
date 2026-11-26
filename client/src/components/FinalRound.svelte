@@ -7,18 +7,21 @@
   type Props = {
     view: GameView;
     role: "host" | "player";
-    /** Player id of this device (players only). */
-    me?: string;
+    /** Players only: the contestant this device plays for (their own id, or their team's). */
+    mine?: string | null;
     /** Sends a socket event; resolves to an error message, or null on success. */
     act: (event: string, payload?: object) => Promise<string | null>;
   };
-  let { view, role, me, act }: Props = $props();
+  let { view, role, mine: mySide, act }: Props = $props();
 
   const final = $derived(view.final!);
   const isHost = $derived(role === "host");
-  const players = $derived(new Map(view.players.map((p) => [p.id, p])));
-  const mine = $derived(final.participants.find((p) => p.playerId === me));
-  const myScore = $derived(me ? (players.get(me)?.score ?? 0) : 0);
+  const isTeams = $derived(view.mode === "teams");
+  const contestants = $derived(new Map(view.contestants.map((c) => [c.id, c])));
+  const mine = $derived(final.participants.find((p) => p.contestantId === mySide));
+  const myScore = $derived(mySide ? (contestants.get(mySide)?.score ?? 0) : 0);
+  // What this side has entered so far, from the server, so teammates stay in sync.
+  const entered_ = $derived(final.mine);
 
   // ---- big card: category on the front, question on the back
   let entered = $state(false);
@@ -41,11 +44,10 @@
   const msLeft = $derived(deadline === null ? 0 : Math.max(0, deadline - now));
   const timeUp = $derived(final.stage === "answer" && deadline !== null && msLeft === 0);
 
-  // ---- player inputs (kept locally; the server never sends other players' entries early)
+  // ---- player inputs. What's been saved comes back from the server (final.mine),
+  // which only ever includes this player's own side.
   let wagerInput = $state<number | null>(null);
-  let lockedWager = $state<number | null>(null);
   let responseInput = $state("");
-  let savedResponse = $state<string | null>(null);
   let error = $state("");
 
   async function run(event: string, payload?: object) {
@@ -56,21 +58,25 @@
   async function sendWager(amount: number) {
     const value = Math.max(0, Math.min(myScore, Math.floor(amount)));
     wagerInput = value;
-    if (await run("player:final-wager", { amount: value })) lockedWager = value;
+    await run("player:final-wager", { amount: value });
   }
 
   async function sendResponse(e: SubmitEvent) {
     e.preventDefault();
-    if (await run("player:final-answer", { response: responseInput })) savedResponse = responseInput.trim();
+    await run("player:final-answer", { response: responseInput });
+  }
+
+  function byline(by: string | undefined) {
+    return isTeams && by ? ` (set by ${by})` : "";
   }
 
   // ---- host helpers
   const wageredCount = $derived(final.participants.filter((p) => p.wagered).length);
   const answeredCount = $derived(final.participants.filter((p) => p.answered).length);
   const allJudged = $derived(final.participants.every((p) => p.correct !== null));
-  const watching = $derived(view.players.filter((p) => !final.participants.some((f) => f.playerId === p.id)));
+  const watching = $derived(view.contestants.filter((c) => !final.participants.some((f) => f.contestantId === c.id)));
 
-  const standings = $derived([...view.players].sort((a, b) => b.score - a.score));
+  const standings = $derived([...view.contestants].sort((a, b) => b.score - a.score));
   const topScore = $derived(standings[0]?.score ?? 0);
 
   function signed(n: number) {
@@ -119,16 +125,16 @@
       <div class="panel controls">
         <h3>Wagers: {wageredCount} of {final.participants.length} in</h3>
         <ul class="people">
-          {#each final.participants as p (p.playerId)}
+          {#each final.participants as p (p.contestantId)}
             <li>
               <span>{p.name}</span>
-              <span class="muted">score {players.get(p.playerId)?.score ?? 0}</span>
+              <span class="muted">score {contestants.get(p.contestantId)?.score ?? 0}</span>
               <span class:done={p.wagered}>{p.wagered ? `✓ ${p.wager}` : "thinking…"}</span>
             </li>
           {/each}
         </ul>
         {#if watching.length}
-          <p class="muted small">Watching (no points to wager): {watching.map((p) => p.name).join(", ")}</p>
+          <p class="muted small">Watching (no points to wager): {watching.map((c) => c.name).join(", ")}</p>
         {/if}
         <div class="row">
           <button class="primary" onclick={() => run("host:final-question")}>
@@ -141,8 +147,10 @@
       </div>
     {:else if mine}
       <form class="panel controls" onsubmit={(e) => { e.preventDefault(); sendWager(wagerInput ?? 0); }}>
-        <h3>How much do you want to wager?</h3>
-        <p class="muted small">You have {myScore}. Bet anything from 0 to {myScore}; you can change it until the question appears.</p>
+        <h3>How much {isTeams ? "does your team" : "do you"} want to wager?</h3>
+        <p class="muted small">
+          {isTeams ? "Your team has" : "You have"} {myScore}. Bet anything from 0 to {myScore}; {isTeams ? "anyone on the team" : "you"} can change it until the question appears.
+        </p>
         <div class="row">
           <input type="number" min="0" max={myScore} step="1" bind:value={wagerInput} placeholder="0" aria-label="Wager" />
           <button class="primary" type="submit">Lock in</button>
@@ -152,10 +160,10 @@
           <button type="button" class="chip" onclick={() => sendWager(Math.floor(myScore / 2))}>Half ({Math.floor(myScore / 2)})</button>
           <button type="button" class="chip" onclick={() => sendWager(myScore)}>Everything ({myScore})</button>
         </div>
-        {#if lockedWager !== null}<p class="ok">Wager locked in: {lockedWager}</p>{/if}
+        {#if entered_?.wager !== undefined}<p class="ok">Wager locked in: {entered_.wager}{byline(entered_.wagerBy)}</p>{/if}
       </form>
     {:else}
-      <p class="panel muted center">You need points to play the final round. Watch along!</p>
+      <p class="panel muted center">{isTeams ? "Your team needs" : "You need"} points to play the final round. Watch along!</p>
     {/if}
   {/if}
 
@@ -165,7 +173,7 @@
       <div class="panel controls">
         <h3>Answers: {answeredCount} of {final.participants.length} in</h3>
         <ul class="people">
-          {#each final.participants as p (p.playerId)}
+          {#each final.participants as p (p.contestantId)}
             <li><span>{p.name}</span><span class:done={p.answered}>{p.answered ? "✓ answered" : "typing…"}</span></li>
           {/each}
         </ul>
@@ -175,28 +183,28 @@
       </div>
     {:else if mine}
       <form class="panel controls" onsubmit={sendResponse}>
-        <h3>Your answer</h3>
+        <h3>{isTeams ? "Your team's answer" : "Your answer"}</h3>
         <div class="row">
           <input bind:value={responseInput} maxlength="200" placeholder="Type your answer" disabled={timeUp} aria-label="Your answer" />
           <button class="primary" type="submit" disabled={timeUp || !responseInput.trim()}>
-            {savedResponse === null ? "Submit" : "Update"}
+            {entered_?.response === undefined ? "Submit" : "Update"}
           </button>
         </div>
         {#if timeUp}
           <p class="muted">Time's up!</p>
-        {:else if savedResponse !== null}
-          <p class="ok">Saved: "{savedResponse}". You can change it until time runs out.</p>
+        {:else if entered_?.response !== undefined}
+          <p class="ok">Saved: "{entered_.response}"{byline(entered_.responseBy)}. {isTeams ? "Anyone on the team" : "You"} can change it until time runs out.</p>
         {/if}
       </form>
     {:else}
-      <p class="panel muted center">Players are writing their answers…</p>
+      <p class="panel muted center">{isTeams ? "Teams are" : "Players are"} writing their answers…</p>
     {/if}
   {/if}
 
   <!-- ============================== REVEAL ============================== -->
   {#if final.stage === "reveal"}
     <div class="reveals">
-      {#each final.participants as p (p.playerId)}
+      {#each final.participants as p (p.contestantId)}
         <div class="reveal" class:flipped={p.revealed} class:right={p.correct === true} class:wrong={p.correct === false}>
           <div class="inner">
             <div class="face front">
@@ -214,10 +222,10 @@
             <div class="host-actions">
               {#if !p.revealed}
                 <span class="muted small peek">“{p.response || "no answer"}”</span>
-                <button onclick={() => run("host:final-reveal", { playerId: p.playerId })}>Reveal</button>
+                <button onclick={() => run("host:final-reveal", { contestantId: p.contestantId })}>Reveal</button>
               {:else if p.correct === null}
-                <button class="good" onclick={() => run("host:final-judge", { playerId: p.playerId, correct: true })}>Right</button>
-                <button class="bad" onclick={() => run("host:final-judge", { playerId: p.playerId, correct: false })}>Wrong</button>
+                <button class="good" onclick={() => run("host:final-judge", { contestantId: p.contestantId, correct: true })}>Right</button>
+                <button class="bad" onclick={() => run("host:final-judge", { contestantId: p.contestantId, correct: false })}>Wrong</button>
               {/if}
             </div>
           {/if}
@@ -241,7 +249,7 @@
       <p class="answer-line"><span class="muted">The answer was</span> <strong>{final.answer}</strong></p>
       <ol class="podium">
         {#each standings as p, i (p.id)}
-          <li animate:flip={{ duration: 400 }} class:winner={p.score === topScore && topScore > 0} class:me={p.id === me}>
+          <li animate:flip={{ duration: 400 }} class:winner={p.score === topScore && topScore > 0} class:me={p.id === mySide}>
             <span class="rank">{p.score === topScore && topScore > 0 ? "👑" : i + 1}</span>
             <span class="name">{p.name}</span>
             <span class="score" class:neg={p.score < 0}>{p.score}</span>

@@ -3,7 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { z } from "zod";
 import { boardInput, createBoard, deleteBoard, listBoards, loadBoard, updateBoard } from "./boards.js";
 import { pool } from "./db.js";
-import { createGame, GameError } from "./game.js";
+import { createGame, GameError, MAX_TEAMS } from "./game.js";
 export const api = Router();
 
 // Express 5 forwards rejected promises to the error handler, so handlers can be async.
@@ -97,9 +97,16 @@ api.delete("/boards/:id", requireAdmin, async (req, res) => {
 });
 
 api.post("/games", async (req, res) => {
-  const parsed = z.object({ boardId: z.number().int().positive() }).safeParse(req.body);
+  const parsed = z
+    .object({
+      boardId: z.number().int().positive(),
+      mode: z.enum(["single", "teams"]).default("single"),
+      teamCount: z.number().int().min(2).max(MAX_TEAMS).default(2),
+    })
+    .safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "boardId is required" });
-  const game = await createGame(parsed.data.boardId);
+  const { boardId, mode, teamCount } = parsed.data;
+  const game = await createGame(boardId, { mode, teamCount });
   res.status(201).json(game);
 });
 

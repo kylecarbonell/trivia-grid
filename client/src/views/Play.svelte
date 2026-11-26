@@ -6,6 +6,7 @@
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
   import { connectGame, type GameSocket } from "../lib/socket";
+  import { teamColor } from "../lib/teams";
   import type { GameView } from "../lib/types";
 
   let { code }: { code: string } = $props();
@@ -22,18 +23,35 @@
   let connected = $state(false);
   let conn: GameSocket | undefined;
 
+  // The side this player buzzes and scores for: themselves, or their team.
+  const mySide = $derived(view?.you?.contestantId ?? null);
+  const isTeams = $derived(view?.mode === "teams");
+  const myTeam = $derived(isTeams ? view?.contestants.find((c) => c.id === mySide) : undefined);
+  const myName = $derived(view?.players.find((p) => p.id === me)?.name);
+
   const status = $derived.by(() => {
-    if (!view || !me || view.phase !== "clue") return null;
-    const pos = view.buzzOrder.indexOf(me);
-    if (pos === 0) return { tone: "go", text: "You're up! Say your answer." };
-    if (pos > 0) return { tone: "wait", text: `Buzzed — #${pos + 1} in line` };
-    if (view.locked.includes(me)) return { tone: "out", text: "Locked out for this clue" };
+    if (!view || !mySide || view.phase !== "clue") return null;
+    const pos = view.buzzOrder.indexOf(mySide);
+    const by = view.buzzedBy[mySide];
+    const who = by && by !== myName ? ` (${by} buzzed)` : "";
+    if (pos === 0) {
+      return { tone: "go", text: isTeams ? `Your team is up!${who} Agree on an answer and say it.` : "You're up! Say your answer." };
+    }
+    if (pos > 0) return { tone: "wait", text: `${isTeams ? "Your team buzzed" : "Buzzed"}${who}: #${pos + 1} in line` };
+    if (view.locked.includes(mySide)) return { tone: "out", text: `${isTeams ? "Your team is" : "You're"} locked out for this clue` };
     if (!view.buzzersOpen) return { tone: "wait", text: "Buzzers closed" };
     return null;
   });
   const canBuzz = $derived(
-    !!view && !!me && view.buzzersOpen && !view.locked.includes(me) && !view.buzzOrder.includes(me),
+    !!view && !!mySide && view.buzzersOpen && !view.locked.includes(mySide) && !view.buzzOrder.includes(mySide),
   );
+
+  let teamError = $state("");
+  async function switchTeam(teamId: string) {
+    if (!conn) return;
+    const res = await conn.call("player:set-team", { teamId });
+    teamError = res.ok ? "" : res.error;
+  }
 
   async function join(call: GameSocket["call"]) {
     if (!name.trim()) return;
@@ -113,22 +131,48 @@
   <main class="page play">
     <header>
       <div>
-        <span class="badge">Player · {view.players.find((p) => p.id === me)?.name}</span>
+        <span class="badge">Player · {myName}</span>
         <h1>{view.boardTitle}</h1>
       </div>
       <span class="muted">Game <span class="code">{code}</span></span>
     </header>
     {#if !connected}<p class="error">Reconnecting…</p>{/if}
 
+    {#if isTeams}
+      <div class="team-bar panel" style:--team={teamColor(myTeam?.teamIndex ?? -1)}>
+        <span class="swatch"></span>
+        <span>
+          {#if myTeam}You're on <strong>{myTeam.name}</strong>{:else}Pick a team{/if}
+          <span class="muted small">· shared buzzer and score</span>
+        </span>
+        <label class="switch">
+          <span class="muted small">Switch</span>
+          <select
+            value={mySide ?? ""}
+            disabled={view.phase !== "board"}
+            title={view.phase !== "board" ? "You can switch teams between clues" : ""}
+            onchange={(e) => switchTeam(e.currentTarget.value)}
+            aria-label="Switch team"
+          >
+            {#if !mySide}<option value="" disabled>Choose…</option>{/if}
+            {#each view.contestants as t (t.id)}
+              <option value={t.id}>{t.name}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      {#if teamError}<p class="error">{teamError}</p>{/if}
+    {/if}
+
     <div class="layout">
       {#if view.phase === "final" && view.final}
-        <FinalRound {view} role="player" {me} act={actFinal} />
+        <FinalRound {view} role="player" mine={mySide} act={actFinal} />
       {:else}
         <Board {view} />
       {/if}
       <aside class="panel">
         <h3>Scores</h3>
-        <Scoreboard {view} {me} />
+        <Scoreboard {view} mine={mySide} />
       </aside>
     </div>
     {#if view.phase !== "final"}<p class="muted hint">Waiting for the host to pick a clue…</p>{/if}
@@ -140,7 +184,7 @@
         {#if view.phase === "clue"}
           <button class="buzzer" onclick={buzz} disabled={!canBuzz}>
             BUZZ
-            <small>or press space</small>
+            <small>{myTeam ? `for ${myTeam.name} · ` : ""}or press space</small>
           </button>
         {/if}
         {#if status}
@@ -195,6 +239,38 @@
   }
   .hint {
     text-align: center;
+  }
+  .team-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.65rem 0.9rem;
+    border-left: 4px solid var(--team);
+  }
+  .team-bar strong {
+    color: var(--team);
+  }
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--team);
+    flex: none;
+  }
+  .small {
+    font-size: 0.8rem;
+  }
+  .switch {
+    margin-left: auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .switch select {
+    width: auto;
+    padding: 0.3rem 0.5rem;
   }
 
   .buzzer {

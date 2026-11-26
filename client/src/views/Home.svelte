@@ -7,6 +7,8 @@
   let boardId = $state<number | null>(null);
   let hostError = $state("");
   let creating = $state(false);
+  let mode = $state<"single" | "teams">("single");
+  let teamCount = $state(2);
 
   let joinCode = $state("");
   let joinName = $state("");
@@ -30,7 +32,7 @@
       const res = await fetch("/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boardId }),
+        body: JSON.stringify({ boardId, mode, teamCount }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't create game");
@@ -70,6 +72,26 @@
           {/each}
         </select>
       </label>
+      <fieldset class="mode">
+        <legend>Play as</legend>
+        <label class="opt" class:on={mode === "single"}>
+          <input type="radio" bind:group={mode} value="single" />
+          <span><strong>Single</strong><small>Everyone for themselves</small></span>
+        </label>
+        <label class="opt" class:on={mode === "teams"}>
+          <input type="radio" bind:group={mode} value="teams" />
+          <span><strong>Teams</strong><small>Shared buzzer and score</small></span>
+        </label>
+      </fieldset>
+      {#if mode === "teams"}
+        <label>
+          Number of teams
+          <select bind:value={teamCount}>
+            {#each [2, 3, 4, 5, 6, 7, 8] as n (n)}<option value={n}>{n} teams</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <p class="muted small">You can change this in the host panel until the first clue.</p>
       <button class="primary" onclick={hostGame} disabled={boardId === null || creating}>
         {creating ? "Creating…" : "Start hosting"}
       </button>
@@ -127,6 +149,48 @@
     display: grid;
     gap: 0.9rem;
     align-content: start;
+  }
+  .mode {
+    border: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  .mode legend {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  .opt {
+    display: flex;
+    flex-direction: row;
+    align-items: start;
+    gap: 0.5rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .opt.on {
+    border-color: var(--mint);
+    background: rgba(63, 228, 176, 0.06);
+  }
+  .opt input {
+    width: auto;
+    margin-top: 0.2rem;
+    accent-color: var(--mint);
+  }
+  .opt span {
+    display: grid;
+  }
+  .opt small {
+    color: var(--muted);
+  }
+  .small {
+    font-size: 0.8rem;
   }
   .panel p {
     margin: 0;

@@ -12,24 +12,40 @@ const playerJoin = z.object({
   name: z.string().trim().min(1).max(24),
   playerId: z.string().uuid().optional(),
 });
+const teamName = z.string().trim().min(1).max(30);
 
 const hostRoom = (c: string) => `game:${c}:host`;
 const playerRoom = (c: string) => `game:${c}:players`;
 
 /**
- * Host and players share one Socket.IO server but sit in separate rooms,
- * so each side gets its own view of the game (players never see answers early).
+ * Host and players share one Socket.IO server but sit in separate rooms, so
+ * each side gets its own view of the game (players never see answers early).
+ * Each player's view is personalised: it says which side they're on and shows
+ * their own side's final round entries.
  */
 export function registerRealtime(io: Server) {
   const broadcast = (g: game.GameState) => {
     io.to(hostRoom(g.code)).emit("state", game.viewFor(g, "host"));
-    io.to(playerRoom(g.code)).emit("state", game.viewFor(g, "player"));
+    // The room's member list is read synchronously so updates go out in order.
+    const ids = io.sockets.adapter.rooms.get(playerRoom(g.code)) ?? new Set<string>();
+    const views = new Map<string, ReturnType<typeof game.viewFor>>();
+    for (const id of ids) {
+      const socket = io.sockets.sockets.get(id);
+      const playerId = (socket?.data as SocketData | undefined)?.playerId;
+      if (!socket || !playerId) continue;
+      let view = views.get(playerId);
+      if (!view) {
+        view = game.viewFor(g, "player", playerId);
+        views.set(playerId, view);
+      }
+      socket.emit("state", view);
+    }
   };
 
   io.on("connection", (socket: Socket) => {
     const data = socket.data as SocketData;
 
-    /** Wrap a handler with validation, error-to-ack mapping, and a broadcast. */
+    /** Wrap a handler with validation and error-to-ack mapping. */
     const on = <T extends z.ZodTypeAny>(
       event: string,
       schema: T,
@@ -49,17 +65,32 @@ export function registerRealtime(io: Server) {
       });
     };
 
-    /** Host-only actions: require a verified host socket. */
+    /** Host-only actions: require a verified host socket, then broadcast. */
     const onHost = <T extends z.ZodTypeAny>(
       event: string,
       schema: T,
-      handler: (g: game.GameState, input: z.infer<T>) => void,
+      handler: (g: game.GameState, input: z.infer<T>) => Promise<void> | void,
     ) =>
       on(event, schema, async (input, ack) => {
         if (data.role !== "host" || !data.code) return ack({ ok: false, error: "Not the host" });
         const g = await game.getGame(data.code);
         if (!g) return ack({ ok: false, error: "Game not found" });
-        handler(g, input);
+        await handler(g, input);
+        broadcast(g);
+        ack({ ok: true });
+      });
+
+    /** Player-only actions: require a joined player socket, then broadcast. */
+    const onPlayer = <T extends z.ZodTypeAny>(
+      event: string,
+      schema: T,
+      handler: (g: game.GameState, playerId: string, input: z.infer<T>) => Promise<void> | void,
+    ) =>
+      on(event, schema, async (input, ack) => {
+        if (data.role !== "player" || !data.code || !data.playerId) return ack({ ok: false, error: "Join a game first" });
+        const g = await game.getGame(data.code);
+        if (!g) return ack({ ok: false, error: "Game not found" });
+        await handler(g, data.playerId, input);
         broadcast(g);
         ack({ ok: true });
       });
@@ -83,28 +114,7 @@ export function registerRealtime(io: Server) {
       broadcast(g);
     });
 
-    /** Player-only actions: require a joined player socket. */
-    const onPlayer = <T extends z.ZodTypeAny>(
-      event: string,
-      schema: T,
-      handler: (g: game.GameState, playerId: string, input: z.infer<T>) => void,
-    ) =>
-      on(event, schema, async (input, ack) => {
-        if (data.role !== "player" || !data.code || !data.playerId) return ack({ ok: false, error: "Join a game first" });
-        const g = await game.getGame(data.code);
-        if (!g) return ack({ ok: false, error: "Game not found" });
-        handler(g, data.playerId, input);
-        broadcast(g);
-        ack({ ok: true });
-      });
-
-    onPlayer("player:final-wager", z.object({ amount: z.number().int().min(0).max(10_000_000) }), (g, id, { amount }) =>
-      game.submitWager(g, id, amount),
-    );
-    onPlayer("player:final-answer", z.object({ response: z.string().max(200) }), (g, id, { response }) =>
-      game.submitFinalResponse(g, id, response),
-    );
-
+    // ---- players
     on("player:buzz", z.object({}), async (_input, ack) => {
       if (data.role !== "player" || !data.code || !data.playerId) return ack({ ok: false, error: "Join a game first" });
       const g = await game.getGame(data.code);
@@ -113,15 +123,41 @@ export function registerRealtime(io: Server) {
       if (accepted) broadcast(g);
       ack({ ok: true, accepted });
     });
+    onPlayer("player:set-team", z.object({ teamId: z.string() }), (g, id, { teamId }) =>
+      game.setPlayerTeam(g, id, teamId),
+    );
+    onPlayer("player:final-wager", z.object({ amount: z.number().int().min(0).max(10_000_000) }), (g, id, { amount }) =>
+      game.submitWager(g, id, amount),
+    );
+    onPlayer("player:final-answer", z.object({ response: z.string().max(200) }), (g, id, { response }) =>
+      game.submitFinalResponse(g, id, response),
+    );
 
+    // ---- host: clues and scores
     onHost("host:open", z.object({ clueId: z.number().int() }), (g, { clueId }) => game.openClue(g, clueId));
     onHost("host:judge", z.object({ correct: z.boolean() }), (g, { correct }) => game.judge(g, correct));
     onHost("host:reveal", z.object({}), (g) => game.revealAnswer(g));
     onHost("host:close", z.object({}), (g) => game.closeClue(g));
     onHost("host:reset", z.object({}), (g) => game.resetBoard(g));
+    onHost(
+      "host:adjust",
+      z.object({ contestantId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }),
+      (g, { contestantId, delta }) => game.adjustScore(g, contestantId, delta),
+    );
 
-    // Final round
-    const playerId = z.object({ playerId: z.string() });
+    // ---- host: mode and teams
+    onHost("host:set-mode", z.object({ mode: z.enum(["single", "teams"]) }), (g, { mode }) => game.setMode(g, mode));
+    onHost("host:team-add", z.object({ name: teamName.optional() }), (g, { name }) => game.createTeam(g, name));
+    onHost("host:team-rename", z.object({ teamId: z.string(), name: teamName }), (g, { teamId, name }) =>
+      game.renameTeam(g, teamId, name),
+    );
+    onHost("host:team-remove", z.object({ teamId: z.string() }), (g, { teamId }) => game.removeTeam(g, teamId));
+    onHost("host:team-assign", z.object({ playerId: z.string(), teamId: z.string() }), (g, { playerId, teamId }) =>
+      game.setPlayerTeam(g, playerId, teamId),
+    );
+
+    // ---- host: final round
+    const contestant = z.object({ contestantId: z.string() });
     onHost("host:final-start", z.object({}), (g) => game.startFinal(g));
     onHost("host:final-cancel", z.object({}), (g) => game.cancelFinal(g));
     onHost("host:final-question", z.object({}), (g) => {
@@ -137,16 +173,11 @@ export function registerRealtime(io: Server) {
       }, deadline - Date.now() + 1_000);
     });
     onHost("host:final-lock", z.object({}), (g) => game.lockFinalResponses(g));
-    onHost("host:final-reveal", playerId, (g, { playerId }) => game.revealFinalResponse(g, playerId));
-    onHost("host:final-judge", playerId.extend({ correct: z.boolean() }), (g, { playerId, correct }) =>
-      game.judgeFinal(g, playerId, correct),
+    onHost("host:final-reveal", contestant, (g, { contestantId }) => game.revealFinalResponse(g, contestantId));
+    onHost("host:final-judge", contestant.extend({ correct: z.boolean() }), (g, { contestantId, correct }) =>
+      game.judgeFinal(g, contestantId, correct),
     );
     onHost("host:final-finish", z.object({}), (g) => game.finishFinal(g));
-    onHost(
-      "host:adjust",
-      z.object({ playerId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }),
-      (g, { playerId, delta }) => game.adjustScore(g, playerId, delta),
-    );
 
     socket.on("disconnect", async () => {
       if (data.role !== "player" || !data.code || !data.playerId) return;

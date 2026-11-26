@@ -26,14 +26,17 @@ export type Board = {
 
 export type Role = "host" | "player";
 
+/** single: everyone plays for themselves · teams: players share a team buzzer and score */
+export type Mode = "single" | "teams";
+
 /** board: picking a tile · clue: question showing, buzzers live · answer: answer revealed · final: final round */
 export type Phase = "board" | "clue" | "answer" | "final";
 
 /**
  * Final round stages:
- * wager  — category shown, players with points place a bet
- * answer — question shown, players type an answer before the timer ends
- * reveal — host reveals each player's answer and wager, and judges it
+ * wager  — category shown, contestants with points place a bet
+ * answer — question shown, contestants type an answer before the timer ends
+ * reveal — host reveals each contestant's answer and wager, and judges it
  * done   — final standings
  */
 export type FinalStage = "wager" | "answer" | "reveal" | "done";
@@ -49,9 +52,9 @@ export type FinalView = {
   remainingMs: number | null;
   /** Total answer time, for drawing the timer bar. */
   durationMs: number;
-  /** Players in the round, in reveal order (lowest score first). */
+  /** Contestants in the round, in reveal order (lowest score first). */
   participants: {
-    playerId: string;
+    contestantId: string;
     name: string;
     wagered: boolean;
     answered: boolean;
@@ -63,13 +66,41 @@ export type FinalView = {
     /** null until judged. */
     correct: boolean | null;
   }[];
+  /**
+   * Players only: what the viewer's own side has entered so far, so every
+   * teammate sees the team's current wager and answer.
+   */
+  mine?: { wager?: number; wagerBy?: string; response?: string; responseBy?: string };
 };
 
 export type Player = {
   id: string;
   name: string;
+  /** Used in single mode; in team mode the team holds the score. */
   score: number;
   connected: boolean;
+  /** Team mode only. */
+  teamId: string | null;
+};
+
+export type Team = {
+  id: string;
+  name: string;
+  score: number;
+  position: number;
+};
+
+/**
+ * Whoever holds a score and a buzzer: a player in single mode, a team in
+ * team mode. Buzzing, judging, lockouts and the final round all work on these.
+ */
+export type Contestant = {
+  id: string;
+  name: string;
+  score: number;
+  memberIds: string[];
+  /** Position among teams (for team colours); -1 in single mode. */
+  teamIndex: number;
 };
 
 /**
@@ -79,6 +110,9 @@ export type Player = {
 export type GameView = {
   code: string;
   role: Role;
+  mode: Mode;
+  /** Mode and teams can only be changed before the first clue is played. */
+  started: boolean;
   boardTitle: string;
   categories: {
     id: number;
@@ -86,6 +120,7 @@ export type GameView = {
     clues: { id: number; value: number; used: boolean }[];
   }[];
   players: Player[];
+  contestants: Contestant[];
   phase: Phase;
   active: {
     clueId: number;
@@ -94,15 +129,19 @@ export type GameView = {
     question: string;
     answer?: string;
   } | null;
-  /** Player ids in the order they buzzed; the first is the one answering. */
+  /** Contestant ids in the order they buzzed; the first is the one answering. */
   buzzOrder: string[];
-  /** Players who already answered this clue wrong and can't buzz again. */
+  /** Contestant id -> name of the player who pressed the buzzer for them. */
+  buzzedBy: Record<string, string>;
+  /** Contestants who already answered this clue wrong and can't buzz again. */
   locked: string[];
   buzzersOpen: boolean;
   /** Whether this board has a final round clue. */
   hasFinal: boolean;
   /** Present while phase is "final". */
   final: FinalView | null;
+  /** Players only: who this view was made for. */
+  you?: { playerId: string; contestantId: string | null };
 };
 
 export type Ack = (res: { ok: true; [k: string]: unknown } | { ok: false; error: string }) => void;

@@ -107,6 +107,15 @@ If another Postgres is already installed on your machine and listening on `local
 
 The host can also nudge scores ±100 and reset the board.
 
+### Single or team mode
+
+The host picks **Single** or **Teams** when starting a game (Home page), and can switch in the host panel's **Game mode** section until the first clue is opened.
+
+- **Single:** everyone buzzes and scores for themselves.
+- **Teams:** 2–8 teams share one buzzer and one score. If anyone on a team buzzes, the whole team goes into the queue; the other members' buzzes are ignored, every member's screen says "Your team is up!", and the host sees which member pressed it. A wrong answer locks out the whole team for that clue.
+- New players join the smallest team. Players can switch teams themselves between clues, and the host can rename teams, add or remove them (before the first clue), and move players.
+- In the final round, each team with points plays as one: any member can set or change the team's wager and answer, and teammates see what's currently entered and who entered it.
+
 ### Final round
 
 Boards can have one optional final clue (set it at the bottom of the board editor, or have Claude Desktop write one). When the host clicks **Start final round**:
@@ -145,20 +154,21 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 | GET | `/api/boards/:id` | | Full board incl. answers · **admin** |
 | POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board · **admin** |
 | PUT | `/api/boards/:id` | same as POST | Replace a board's content · **admin** |
-| DELETE | `/api/boards/:id` | | Delete a board and its past games · **admin** || POST | `/api/games` | `{ boardId }` | Returns `{ code, hostKey }` |
+| DELETE | `/api/boards/:id` | | Delete a board and its past games · **admin** |
+| POST | `/api/games` | `{ boardId, mode?: "single" \| "teams", teamCount?: 2-8 }` | Returns `{ code, hostKey }` |
 
 ### Socket events
 
-Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {playerId, delta}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {playerId}`, `host:final-judge {playerId, correct}`, `host:final-finish`, `host:final-cancel`
-Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:final-wager {amount}`, `player:final-answer {response}`
+Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
+Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
 ## Project layout
 
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
-server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules incl. final round), boards.ts, db.ts, migrate.ts
-client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,FinalRound,Scoreboard,AdminKeyPrompt}.svelte
+server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules: buzzing, teams, final round), boards.ts, db.ts, migrate.ts
+client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,FinalRound,GameSettings,Scoreboard,AdminKeyPrompt}.svelte
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

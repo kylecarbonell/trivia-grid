@@ -1,11 +1,12 @@
 // Mirrors server/src/types.ts — the shape of what the server broadcasts.
 
 export type Role = "host" | "player";
+export type Mode = "single" | "teams";
 export type Phase = "board" | "clue" | "answer" | "final";
 export type FinalStage = "wager" | "answer" | "reveal" | "done";
 
 export type FinalParticipant = {
-  playerId: string;
+  contestantId: string;
   name: string;
   wagered: boolean;
   answered: boolean;
@@ -23,6 +24,8 @@ export type FinalView = {
   remainingMs: number | null;
   durationMs: number;
   participants: FinalParticipant[];
+  /** The viewer's own side's entries (players only). */
+  mine?: { wager?: number; wagerBy?: string; response?: string; responseBy?: string };
 };
 
 export type Player = {
@@ -30,6 +33,17 @@ export type Player = {
   name: string;
   score: number;
   connected: boolean;
+  teamId: string | null;
+};
+
+/** A player in single mode, a team in team mode. */
+export type Contestant = {
+  id: string;
+  name: string;
+  score: number;
+  memberIds: string[];
+  /** Position among teams (for colours); -1 in single mode. */
+  teamIndex: number;
 };
 
 export type ActiveClue = {
@@ -43,6 +57,8 @@ export type ActiveClue = {
 export type GameView = {
   code: string;
   role: Role;
+  mode: Mode;
+  started: boolean;
   boardTitle: string;
   categories: {
     id: number;
@@ -50,16 +66,21 @@ export type GameView = {
     clues: { id: number; value: number; used: boolean }[];
   }[];
   players: Player[];
+  contestants: Contestant[];
   phase: Phase;
   active: ActiveClue | null;
+  /** Contestant ids in buzz order. */
   buzzOrder: string[];
+  /** Contestant id -> name of the player who buzzed for them. */
+  buzzedBy: Record<string, string>;
   locked: string[];
   buzzersOpen: boolean;
   hasFinal: boolean;
   final: FinalView | null;
+  you?: { playerId: string; contestantId: string | null };
 };
 
-export type BoardSummary = { id: number; title: string; categories: number };
+export type BoardSummary = { id: number; title: string; categories: number; hasFinal?: boolean };
 
 /** A full board as authored, including answers (admin API only). */
 export type BoardFull = {

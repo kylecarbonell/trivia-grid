@@ -4,6 +4,7 @@
   import { fade, scale } from "svelte/transition";
   import Board from "../components/Board.svelte";
   import FinalRound from "../components/FinalRound.svelte";
+  import GameSettings from "../components/GameSettings.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -58,12 +59,11 @@
       cancelled = true;
     };
   });
-  const answeringPlayer = $derived(
-    view ? view.players.find((p) => p.id === view!.buzzOrder[0]) : undefined,
-  );
-  const waiting = $derived(
-    view ? view.buzzOrder.slice(1).map((id) => view!.players.find((p) => p.id === id)?.name ?? "?") : [],
-  );
+  // Who's answering: a player in single mode, a team in team mode.
+  const nameOf = (id: string) => view?.contestants.find((c) => c.id === id)?.name ?? "?";
+  const answering = $derived(view?.buzzOrder[0]);
+  const waiting = $derived(view ? view.buzzOrder.slice(1).map(nameOf) : []);
+  const hasPoints = $derived(!!view && view.contestants.some((c) => c.score > 0));
 
   onMount(() => {
     const hostKey = localStorage.getItem(`host:${code}`);
@@ -96,14 +96,12 @@
     return res.ok ? null : res.error;
   }
 
-  const finalReady = $derived(
-    !!view && view.hasFinal && view.phase === "board" && view.players.some((p) => p.score > 0),
-  );
+  const finalReady = $derived(!!view && view.hasFinal && view.phase === "board" && hasPoints);
   const finalHint = $derived(
     !view?.hasFinal
       ? "This board has no final round. Add one in the board editor."
-      : !view.players.some((p) => p.score > 0)
-        ? "Someone needs points before the final round."
+      : !hasPoints
+        ? `${view.mode === "teams" ? "A team" : "Someone"} needs points before the final round.`
         : "",
   );
 
@@ -162,9 +160,13 @@
       {:else}
         <Board {view} onPick={(clueId) => act("host:open", { clueId })} />
       {/if}
-      <aside class="panel">
-        <h3>Players</h3>
-        <Scoreboard {view} onAdjust={(playerId, delta) => act("host:adjust", { playerId, delta })} />
+      <aside>
+        <div class="panel side">
+          <GameSettings {view} act={actFinal} />
+        </div>
+        <div class="panel side">
+        <h3>{view.mode === "teams" ? "Teams" : "Players"}</h3>
+        <Scoreboard {view} onAdjust={(contestantId, delta) => act("host:adjust", { contestantId, delta })} />
         {#if view.phase !== "final"}
           <button
             class="final-btn"
@@ -179,6 +181,7 @@
             Reset board
           </button>
         {/if}
+        </div>
       </aside>
     </div>
   </main>
@@ -205,15 +208,20 @@
         <div class="host-controls panel">
           {#if view.phase === "clue"}
             <p class="secret"><span class="muted">Answer (only you see this):</span> {view.active.answer}</p>
-            {#if answeringPlayer}
-              <p class="buzzed"><strong>{answeringPlayer.name}</strong> buzzed in</p>
+            {#if answering}
+              <p class="buzzed">
+                <strong>{nameOf(answering)}</strong> buzzed in
+                {#if view.mode === "teams" && view.buzzedBy[answering]}
+                  <span class="muted by">({view.buzzedBy[answering]} pressed it)</span>
+                {/if}
+              </p>
               {#if waiting.length}<p class="muted">Next: {waiting.join(", ")}</p>{/if}
               <div class="row">
                 <button class="good" onclick={() => act("host:judge", { correct: true })}>Correct +{view.active.value}</button>
                 <button class="bad" onclick={() => act("host:judge", { correct: false })}>Wrong −{view.active.value}</button>
               </div>
             {:else}
-              <p class="muted">Buzzers are open — waiting for a player…</p>
+              <p class="muted">Buzzers are open — waiting for {view.mode === "teams" ? "a team" : "a player"}…</p>
             {/if}
             <div class="row">
               <button onclick={() => act("host:reveal")}>Reveal answer</button>
@@ -326,13 +334,20 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr) 300px;
     gap: 1rem;
     align-items: start;
   }
   aside {
     display: grid;
     gap: 0.75rem;
+  }
+  .side {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .by {
+    font-size: 0.9rem;
   }
   @media (max-width: 860px) {
     .layout {
