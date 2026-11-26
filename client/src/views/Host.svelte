@@ -7,6 +7,7 @@
   import GameSettings from "../components/GameSettings.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
   import ThemeScope from "../components/ThemeScope.svelte";
+  import MusicToggle from "../components/MusicToggle.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -47,6 +48,25 @@
 
   let qrSvg = $state("");
   let qrOpen = $state(false);
+  // Hide the QR code and link (e.g. once everyone's in, or when screen-sharing).
+  // Remembered in this browser only.
+  const QR_HIDDEN_KEY = "trivia-grid:qrHidden";
+  let qrHidden = $state(false);
+  onMount(() => {
+    try {
+      qrHidden = localStorage.getItem(QR_HIDDEN_KEY) === "1";
+    } catch {
+      /* storage blocked: default to shown */
+    }
+  });
+  function setQrHidden(hidden: boolean) {
+    qrHidden = hidden;
+    try {
+      localStorage.setItem(QR_HIDDEN_KEY, hidden ? "1" : "0");
+    } catch {
+      /* not remembered, still works for this page */
+    }
+  }
   $effect(() => {
     let cancelled = false;
     QRCode.toString(joinUrl, {
@@ -134,17 +154,23 @@
         <span class="badge">Host</span>
         <h1>{view.boardTitle}</h1>
       </div>
-      <div class="join panel">
-        {#if qrSvg}
-          <button class="qr" onclick={() => (qrOpen = true)} aria-label="Show large QR code for players">
-            <!-- SVG generated locally by the qrcode library from our own URL -->
-            {@html qrSvg}
-          </button>
+      <div class="join panel" class:compact={qrHidden}>
+        {#if qrHidden}
+          <span>Code <span class="code">{code}</span></span>
+          <button class="ghost small-btn" onclick={() => setQrHidden(false)} aria-expanded="false">Show QR</button>
+        {:else}
+          {#if qrSvg}
+            <button class="qr" onclick={() => (qrOpen = true)} aria-label="Show large QR code for players">
+              <!-- SVG generated locally by the qrcode library from our own URL -->
+              {@html qrSvg}
+            </button>
+          {/if}
+          <span class="muted">Players join at</span>
+          <a href={joinUrl} target="_blank" rel="noreferrer">{joinUrl}</a>
+          <span>Code <span class="code">{code}</span></span>
+          <button class="ghost" onclick={copyLink}>Copy link</button>
+          <button class="ghost small-btn" onclick={() => setQrHidden(true)} aria-expanded="true">Hide QR</button>
         {/if}
-        <span class="muted">Players join at</span>
-        <a href={joinUrl} target="_blank" rel="noreferrer">{joinUrl}</a>
-        <span>Code <span class="code">{code}</span></span>
-        <button class="ghost" onclick={copyLink}>Copy link</button>
       </div>
     </header>
 
@@ -189,6 +215,8 @@
       </aside>
     </div>
   </main>
+
+  <MusicToggle theme={view.options.theme} ducked={view.phase === "clue"} />
 
   {#if qrOpen}
     <div
@@ -281,6 +309,13 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.75rem 1rem;
+  }
+  .join.compact {
+    padding: 0.5rem 0.75rem;
+  }
+  .small-btn {
+    padding: 0.35rem 0.7rem;
+    font-size: 0.85rem;
   }
   .join a {
     color: var(--mint);

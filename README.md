@@ -129,6 +129,12 @@ Pick a theme when starting a game on the Home page; the page previews it as you 
 
 Themes are sets of CSS variables in `client/src/lib/themes.ts` (the ids must match `THEME_IDS` in `server/src/game.ts`). The background emoji are decorative, sit behind everything, and hold still for anyone with reduced motion turned on.
 
+### Music and the QR code
+
+**Background music.** The host screen and each player's screen have a **🔇 Music off / 🔊 Music on** button in the bottom corner. The music is generated in the browser (Web Audio, no audio files): a soft four-chord loop whose key, tempo and sound follow the theme (bells for Christmas and Winter, a minor key for Halloween, upbeat for Birthday and St. Patrick's, and so on). It gets quieter while a clue is open so the host can be heard, and switches tune at the next bar if the theme changes. It's off by default and each device decides for itself (usually only the TV or host screen needs it); the choice is remembered on that device, and because browsers only allow sound after a click, a device that had it on shows **Tap to play** until the first tap.
+
+**Hide / show QR.** The host's join panel has **Hide QR**, which shrinks it to just the game code (handy once everyone has joined, or when the screen is being shared), and **Show QR** to bring it back. This is remembered in the host's browser.
+
 ### Single or team mode
 
 The host picks **Single** or **Teams** when starting a game (Home page), and can switch in the host panel's **Game mode** section until the first clue is opened.
@@ -190,7 +196,7 @@ Server → client: `state` (a `GameView`, different for host and players)
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules: buzzing, teams, final round), boards.ts, db.ts, migrate.ts
-client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,Scoreboard,TeamPicker,ThemeScope,AdminKeyPrompt}.svelte, lib/themes.ts
+client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope,AdminKeyPrompt}.svelte, lib/{themes,music}.ts
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

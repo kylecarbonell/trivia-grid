@@ -6,6 +6,7 @@
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
   import TeamPicker from "../components/TeamPicker.svelte";
   import ThemeScope from "../components/ThemeScope.svelte";
+  import MusicToggle from "../components/MusicToggle.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
   import { connectGame, type GameSocket } from "../lib/socket";
@@ -187,6 +188,8 @@
     </div>
     {#if view.phase !== "final"}<p class="muted hint">Waiting for the host to pick a clue…</p>{/if}
   </main>
+
+  <MusicToggle theme={view.options.theme} ducked={view.phase === "clue"} />
 
   {#if view.active}
     {#key view.active.clueId}
