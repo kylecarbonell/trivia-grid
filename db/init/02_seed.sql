@@ -4,7 +4,12 @@ DECLARE
   b INT;
   c INT;
 BEGIN
-  INSERT INTO boards (title) VALUES ('Starter Board') RETURNING id INTO b;
+  INSERT INTO boards (title, final_category, final_question, final_answer) VALUES (
+    'Starter Board',
+    'Famous Firsts',
+    'In 1953, Edmund Hillary and this Sherpa mountaineer became the first people confirmed to reach the summit of Mount Everest.',
+    'Tenzing Norgay'
+  ) RETURNING id INTO b;
 
   INSERT INTO categories (board_id, title, position) VALUES (b, 'Space', 0) RETURNING id INTO c;
   INSERT INTO clues (category_id, value, question, answer, position) VALUES

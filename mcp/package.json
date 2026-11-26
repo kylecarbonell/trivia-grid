@@ -1,0 +1,22 @@
+{
+  "name": "mcp",
+  "private": true,
+  "type": "module",
+  "description": "MCP server so Claude Desktop can create and edit Trivia Grid boards",
+  "bin": {
+    "trivia-grid-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.76"
+  }
+}

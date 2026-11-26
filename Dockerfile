@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY client/package.json client/
+COPY mcp/package.json mcp/
 RUN npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev

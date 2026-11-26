@@ -74,6 +74,7 @@
         {creating ? "Creating…" : "Start hosting"}
       </button>
       {#if hostError}<p class="error">{hostError}</p>{/if}
+      <button class="ghost" onclick={() => navigate("/boards")}>Create or edit boards</button>
     </section>
 
     <form class="panel" onsubmit={joinGame}>

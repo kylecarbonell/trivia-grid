@@ -1,7 +1,23 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { loadBoard } from "./boards.js";
 import { pool } from "./db.js";
-import type { Board, Clue, GameView, Phase, Player, Role } from "./types.js";
+import type { Board, Clue, FinalStage, FinalView, GameView, Phase, Player, Role } from "./types.js";
+
+/** How long players have to type a final round answer. */
+export const FINAL_ANSWER_MS = 30_000;
+/** Answers that arrive just after the deadline (network lag) still count. */
+const FINAL_GRACE_MS = 1_500;
+
+type FinalState = {
+  stage: FinalStage;
+  /** Player ids taking part (had points when the round started), lowest score first. */
+  order: string[];
+  wagers: Map<string, number>;
+  responses: Map<string, string>;
+  deadline: number | null;
+  revealed: Set<string>;
+  judged: Map<string, boolean>;
+};
 
 export type GameState = {
   id: number;
@@ -15,6 +31,7 @@ export type GameState = {
   buzzOrder: string[];
   locked: Set<string>;
   buzzersOpen: boolean;
+  final: FinalState | null;
 };
 
 export class GameError extends Error {}
@@ -73,6 +90,7 @@ function freshState(id: number, code: string, hostKeyHash: string, board: Board)
     buzzOrder: [],
     locked: new Set(),
     buzzersOpen: false,
+    final: null,
   };
 }
 
@@ -153,6 +171,44 @@ export function viewFor(game: GameState, role: Role): GameView {
     buzzOrder: game.buzzOrder,
     locked: [...game.locked],
     buzzersOpen: game.buzzersOpen,
+    hasFinal: !!game.board.final,
+    final: game.phase === "final" ? finalViewFor(game, role) : null,
+  };
+}
+
+/**
+ * What each side may see of the final round. Players never see each other's
+ * wagers or answers until the host reveals them, nor the correct answer until
+ * the round is over.
+ */
+function finalViewFor(game: GameState, role: Role): FinalView | null {
+  const f = game.final;
+  const clue = game.board.final;
+  if (!f || !clue) return null;
+  const isHost = role === "host";
+  const pastWager = f.stage !== "wager";
+  return {
+    stage: f.stage,
+    category: clue.category,
+    ...(pastWager ? { question: clue.question } : {}),
+    ...(isHost || f.stage === "done" ? { answer: clue.answer } : {}),
+    remainingMs: f.stage === "answer" && f.deadline ? Math.max(0, f.deadline - Date.now()) : null,
+    durationMs: FINAL_ANSWER_MS,
+    participants: f.order.map((playerId) => {
+      const revealed = f.revealed.has(playerId);
+      const showWager = (isHost && f.wagers.has(playerId)) || revealed;
+      const showResponse = (isHost && (f.stage === "reveal" || f.stage === "done")) || revealed;
+      return {
+        playerId,
+        name: game.players.get(playerId)?.name ?? "?",
+        wagered: f.wagers.has(playerId),
+        answered: f.responses.has(playerId),
+        revealed,
+        ...(showWager ? { wager: f.wagers.get(playerId) ?? 0 } : {}),
+        ...(showResponse ? { response: f.responses.get(playerId) ?? "" } : {}),
+        correct: f.judged.has(playerId) ? f.judged.get(playerId)! : null,
+      };
+    }),
   };
 }
 
@@ -254,6 +310,7 @@ export function adjustScore(game: GameState, playerId: string, delta: number) {
 
 export function resetBoard(game: GameState) {
   game.used.clear();
+  game.final = null;
   game.phase = "board";
   game.activeClueId = null;
   game.buzzOrder = [];
@@ -273,4 +330,103 @@ export function buzz(game: GameState, playerId: string): boolean {
   if (!game.players.has(playerId)) return false;
   game.buzzOrder = [...game.buzzOrder, playerId];
   return true;
+}
+
+// ---------------------------------------------------------------- final round
+
+function requireFinal(game: GameState, stage: FinalStage): FinalState {
+  if (game.phase !== "final" || !game.final) throw new GameError("The final round hasn't started");
+  if (game.final.stage !== stage) throw new GameError(`The final round isn't in the ${stage} stage`);
+  return game.final;
+}
+
+/** Host: begin the final round. Players with points take part; everyone else watches. */
+export function startFinal(game: GameState) {
+  if (!game.board.final) throw new GameError("This board has no final round. Add one in the board editor.");
+  if (game.phase !== "board") throw new GameError("Close the current clue first");
+  const order = [...game.players.values()]
+    .filter((p) => p.score > 0)
+    .sort((a, b) => a.score - b.score)
+    .map((p) => p.id);
+  if (order.length === 0) throw new GameError("Nobody has points to wager yet");
+  game.phase = "final";
+  game.final = {
+    stage: "wager",
+    order,
+    wagers: new Map(),
+    responses: new Map(),
+    deadline: null,
+    revealed: new Set(),
+    judged: new Map(),
+  };
+}
+
+/** Host: leave the final round (e.g. started by mistake). Scores already judged stay. */
+export function cancelFinal(game: GameState) {
+  if (game.phase !== "final") throw new GameError("The final round hasn't started");
+  game.phase = "board";
+  game.final = null;
+}
+
+/** Player: bet between 0 and their current score. Can be changed until the question is shown. */
+export function submitWager(game: GameState, playerId: string, amount: number) {
+  const f = requireFinal(game, "wager");
+  if (!f.order.includes(playerId)) throw new GameError("You need points to play the final round");
+  const score = game.players.get(playerId)?.score ?? 0;
+  if (!Number.isInteger(amount) || amount < 0 || amount > score) {
+    throw new GameError(`Wager must be a whole number from 0 to ${score}`);
+  }
+  f.wagers.set(playerId, amount);
+}
+
+/** Host: show the question and start the answer timer. Anyone who didn't wager bets 0. */
+export function revealFinalQuestion(game: GameState): number {
+  const f = requireFinal(game, "wager");
+  for (const id of f.order) if (!f.wagers.has(id)) f.wagers.set(id, 0);
+  f.stage = "answer";
+  f.deadline = Date.now() + FINAL_ANSWER_MS;
+  return f.deadline;
+}
+
+/** Player: type an answer. Can be changed until time runs out. */
+export function submitFinalResponse(game: GameState, playerId: string, response: string) {
+  const f = requireFinal(game, "answer");
+  if (!f.order.includes(playerId)) throw new GameError("You're not in the final round");
+  if (f.deadline && Date.now() > f.deadline + FINAL_GRACE_MS) throw new GameError("Time's up");
+  f.responses.set(playerId, response.trim().slice(0, 200));
+}
+
+/** Host (or the timer): stop taking answers and move to the reveal. */
+export function lockFinalResponses(game: GameState) {
+  const f = requireFinal(game, "answer");
+  f.stage = "reveal";
+  f.deadline = null;
+}
+
+/** Host: show one player's answer and wager to everyone. */
+export function revealFinalResponse(game: GameState, playerId: string) {
+  const f = requireFinal(game, "reveal");
+  if (!f.order.includes(playerId)) throw new GameError("That player isn't in the final round");
+  f.revealed.add(playerId);
+}
+
+/** Host: mark a revealed answer right (+wager) or wrong (-wager). */
+export function judgeFinal(game: GameState, playerId: string, correct: boolean) {
+  const f = requireFinal(game, "reveal");
+  if (!f.revealed.has(playerId)) throw new GameError("Reveal that answer first");
+  if (f.judged.has(playerId)) throw new GameError("That answer was already judged");
+  const wager = f.wagers.get(playerId) ?? 0;
+  f.judged.set(playerId, correct);
+  addScore(game, playerId, correct ? wager : -wager);
+}
+
+/** Host: show final standings. Every answer must be revealed and judged first. */
+export function finishFinal(game: GameState) {
+  const f = requireFinal(game, "reveal");
+  const pending = f.order.filter((id) => !f.judged.has(id));
+  if (pending.length) {
+    const names = pending.map((id) => game.players.get(id)?.name ?? "?").join(", ");
+    throw new GameError(`Judge every answer first (still waiting on ${names})`);
+  }
+  f.stage = "done";
 }

@@ -83,6 +83,28 @@ export function registerRealtime(io: Server) {
       broadcast(g);
     });
 
+    /** Player-only actions: require a joined player socket. */
+    const onPlayer = <T extends z.ZodTypeAny>(
+      event: string,
+      schema: T,
+      handler: (g: game.GameState, playerId: string, input: z.infer<T>) => void,
+    ) =>
+      on(event, schema, async (input, ack) => {
+        if (data.role !== "player" || !data.code || !data.playerId) return ack({ ok: false, error: "Join a game first" });
+        const g = await game.getGame(data.code);
+        if (!g) return ack({ ok: false, error: "Game not found" });
+        handler(g, data.playerId, input);
+        broadcast(g);
+        ack({ ok: true });
+      });
+
+    onPlayer("player:final-wager", z.object({ amount: z.number().int().min(0).max(10_000_000) }), (g, id, { amount }) =>
+      game.submitWager(g, id, amount),
+    );
+    onPlayer("player:final-answer", z.object({ response: z.string().max(200) }), (g, id, { response }) =>
+      game.submitFinalResponse(g, id, response),
+    );
+
     on("player:buzz", z.object({}), async (_input, ack) => {
       if (data.role !== "player" || !data.code || !data.playerId) return ack({ ok: false, error: "Join a game first" });
       const g = await game.getGame(data.code);
@@ -97,6 +119,29 @@ export function registerRealtime(io: Server) {
     onHost("host:reveal", z.object({}), (g) => game.revealAnswer(g));
     onHost("host:close", z.object({}), (g) => game.closeClue(g));
     onHost("host:reset", z.object({}), (g) => game.resetBoard(g));
+
+    // Final round
+    const playerId = z.object({ playerId: z.string() });
+    onHost("host:final-start", z.object({}), (g) => game.startFinal(g));
+    onHost("host:final-cancel", z.object({}), (g) => game.cancelFinal(g));
+    onHost("host:final-question", z.object({}), (g) => {
+      const deadline = game.revealFinalQuestion(g);
+      // Lock answers when time runs out, unless the host already locked them
+      // (or restarted the round) by then. The extra second matches the grace
+      // period for answers that were sent just before the deadline.
+      setTimeout(() => {
+        if (g.final?.stage === "answer" && g.final.deadline === deadline) {
+          game.lockFinalResponses(g);
+          broadcast(g);
+        }
+      }, deadline - Date.now() + 1_000);
+    });
+    onHost("host:final-lock", z.object({}), (g) => game.lockFinalResponses(g));
+    onHost("host:final-reveal", playerId, (g, { playerId }) => game.revealFinalResponse(g, playerId));
+    onHost("host:final-judge", playerId.extend({ correct: z.boolean() }), (g, { playerId, correct }) =>
+      game.judgeFinal(g, playerId, correct),
+    );
+    onHost("host:final-finish", z.object({}), (g) => game.finishFinal(g));
     onHost(
       "host:adjust",
       z.object({ playerId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }),

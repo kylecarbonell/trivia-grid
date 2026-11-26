@@ -1,8 +1,12 @@
 -- Board content: a board has categories, each category has clues.
 CREATE TABLE boards (
-  id          SERIAL PRIMARY KEY,
-  title       TEXT NOT NULL,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  id              SERIAL PRIMARY KEY,
+  title           TEXT NOT NULL,
+  -- Optional final round clue (all three set, or all NULL).
+  final_category  TEXT,
+  final_question  TEXT,
+  final_answer    TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE categories (

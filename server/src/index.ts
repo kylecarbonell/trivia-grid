@@ -6,7 +6,10 @@ import express from "express";
 import { Server } from "socket.io";
 import { api } from "./api.js";
 import { pool } from "./db.js";
+import { migrate } from "./migrate.js";
 import { registerRealtime } from "./realtime.js";
+
+await migrate();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = process.env.CLIENT_DIR ?? path.resolve(here, "../../client/dist");

@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { fade, scale } from "svelte/transition";
   import Board from "../components/Board.svelte";
+  import FinalRound from "../components/FinalRound.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -88,6 +89,24 @@
     error = res.ok ? "" : res.error;
   }
 
+  /** For the final round screen, which shows its own errors. */
+  async function actFinal(event: string, payload: object = {}): Promise<string | null> {
+    if (!conn) return "Not connected";
+    const res = await conn.call(event, payload);
+    return res.ok ? null : res.error;
+  }
+
+  const finalReady = $derived(
+    !!view && view.hasFinal && view.phase === "board" && view.players.some((p) => p.score > 0),
+  );
+  const finalHint = $derived(
+    !view?.hasFinal
+      ? "This board has no final round. Add one in the board editor."
+      : !view.players.some((p) => p.score > 0)
+        ? "Someone needs points before the final round."
+        : "",
+  );
+
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(joinUrl);
@@ -138,13 +157,28 @@
     {#if error && view.phase === "board"}<p class="error">{error}</p>{/if}
 
     <div class="layout">
-      <Board {view} onPick={(clueId) => act("host:open", { clueId })} />
+      {#if view.phase === "final" && view.final}
+        <FinalRound {view} role="host" act={actFinal} />
+      {:else}
+        <Board {view} onPick={(clueId) => act("host:open", { clueId })} />
+      {/if}
       <aside class="panel">
         <h3>Players</h3>
         <Scoreboard {view} onAdjust={(playerId, delta) => act("host:adjust", { playerId, delta })} />
-        <button class="ghost" onclick={() => confirm("Reset all tiles? Scores are kept.") && act("host:reset")}>
-          Reset board
-        </button>
+        {#if view.phase !== "final"}
+          <button
+            class="final-btn"
+            onclick={() => confirm("Start the final round? The board is put away until it's over.") && act("host:final-start")}
+            disabled={!finalReady}
+            title={finalHint}
+          >
+            Start final round
+          </button>
+          {#if finalHint}<p class="muted small">{finalHint}</p>{/if}
+          <button class="ghost" onclick={() => confirm("Reset all tiles? Scores are kept.") && act("host:reset")}>
+            Reset board
+          </button>
+        {/if}
       </aside>
     </div>
   </main>
@@ -228,6 +262,18 @@
     color: var(--mint);
     word-break: break-all;
   }
+  .final-btn {
+    background: linear-gradient(135deg, #6d5cff, #3fe4b0);
+    color: #0d1024;
+  }
+  .final-btn:disabled {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .small {
+    margin: -0.4rem 0 0;
+    font-size: 0.8rem;
+  }
   .qr {
     width: 72px;
     height: 72px;
@@ -290,7 +336,7 @@
   }
   @media (max-width: 860px) {
     .layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   .host-controls {

@@ -15,6 +15,52 @@ docker compose up -d --build
 
 Open http://localhost:3000, choose **Start hosting**, then open the join link shown on the host screen in another browser or on a phone (same network: use your machine's LAN IP instead of `localhost`).
 
+## Board editor
+
+Home → **Create or edit boards** (or go to `/boards`). Boards have 1–8 categories with 1–10 clues each. In the editor you can:
+- add, remove and reorder categories and clues
+- set any point value
+- preview a clue with the same flip card players see
+- save; empty fields are highlighted
+
+Edits apply to new games. A game that's already running keeps the version of the board it started with.
+
+**Admin key.** Routes marked **admin** below need an `x-admin-key` header matching `ADMIN_KEY` from `.env`; the editor asks for it once and remembers it in that browser. This keeps the board editor (and every answer) away from players on a public link. Generate a key with `openssl rand -base64 24`. If `ADMIN_KEY` is empty, those routes are open, which is fine for local-only use.
+
+## Writing boards with Claude Desktop
+
+`mcp/` is an [MCP](https://modelcontextprotocol.io) server that gives Claude Desktop tools to save boards straight into Trivia Grid. Claude writes the categories and clues in your normal chat, so no API key or extra cost is involved.
+
+| Tool | What it does |
+|---|---|
+| `list_boards` | Lists saved boards |
+| `get_board` | Reads a board's clues and answers (before editing one) |
+| `create_board` | Saves a new board |
+| `update_board` | Replaces a board's content, e.g. to fill in blanks or swap a category |
+
+The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. There's also a **make_board** prompt in Claude Desktop's "+" menu that asks for a topic.
+
+**Setup (once):**
+
+1. Build it: `npm install && npm run build -w mcp`
+2. In Claude Desktop, open **Settings → Developer → Edit Config** and add this under `mcpServers` (use the output of `node -p process.execPath` for `command`, since Claude Desktop doesn't load your shell's PATH):
+
+   ```json
+   {
+     "mcpServers": {
+       "trivia-grid": {
+         "command": "/absolute/path/to/node",
+         "args": ["/Users/you/trivia-grid/mcp/dist/index.js"]
+       }
+     }
+   }
+   ```
+3. Quit and reopen Claude Desktop. "trivia-grid" appears under the tools (🔨) icon.
+
+Then ask: *"Make a Trivia Grid board about 80s movies for family night, medium difficulty."* Claude writes it, saves it, and replies with the editor link.
+
+The server reads `ADMIN_KEY` from this repo's `.env`, so the key doesn't need copying anywhere. Optional `env` settings in the config: `TRIVIA_GRID_URL` (default `http://localhost:3000`) and `TRIVIA_GRID_ADMIN_KEY` (overrides `.env`). The app must be running for the tools to work.
+
 ## Letting players join from other devices
 
 The admin page shows a QR code and link built from **the address you opened it with**, so start the game from an address the players can reach.
@@ -45,6 +91,8 @@ npm run dev        # server on :3000, Vite UI on :5173
 
 Open http://localhost:5173. Vite proxies `/api` and `/socket.io` to the server.
 
+If another Postgres is already installed on your machine and listening on `localhost:5432`, the dev server connects to that one instead of Docker's and fails with `role "trivia" does not exist`. Stop the other Postgres, or point `DATABASE_URL` in `.env` at your machine's network address (e.g. `postgres://trivia:trivia@192.168.x.x:5432/trivia`).
+
 `npm run db:reset` wipes the database volume and re-seeds it.
 
 ## How a round plays
@@ -58,6 +106,19 @@ Open http://localhost:5173. Vite proxies `/api` and `/socket.io` to the server.
 | Close | **Back to board** | Tile is shown as played |
 
 The host can also nudge scores ±100 and reset the board.
+
+### Final round
+
+Boards can have one optional final clue (set it at the bottom of the board editor, or have Claude Desktop write one). When the host clicks **Start final round**:
+
+| Stage | Host screen | Player screens |
+|---|---|---|
+| Wager | Category only; sees each wager as it comes in | Players with points bet 0 up to their score (Nothing / Half / Everything shortcuts). Players at 0 or below watch. |
+| Answer | **Show the question**: the card flips over and a 30-second timer starts. Host can **Lock answers now** | Type an answer; it can be changed until time's up. The server locks answers when the timer ends. |
+| Reveal | Reveals each player's card, lowest score first, then marks it **Right** (+wager) or **Wrong** (−wager) | Each card flips to show that player's answer and wager |
+| Standings | **Show final standings**, then **Back to the board** | Correct answer and ranked scores, winner crowned |
+
+Players never receive other players' wagers or answers, or the correct answer, before the host reveals them. Live final-round progress is kept in memory, so restarting the server mid-round returns the game to the board; scores are kept.
 
 ## Architecture
 
@@ -79,22 +140,26 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 |---|---|---|---|
 | GET | `/api/health` | | Checks DB connectivity |
 | GET | `/api/boards` | | List boards |
-| GET | `/api/boards/:id` | | Full board incl. answers (authoring) |
-| POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board |
-| POST | `/api/games` | `{ boardId }` | Returns `{ code, hostKey }` |
+| GET | `/api/public-url` | | Public join address (tunnel or `PUBLIC_URL`), or null |
+| GET | `/api/admin/check` | | 200 if the admin key is valid (or not required) |
+| GET | `/api/boards/:id` | | Full board incl. answers · **admin** |
+| POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board · **admin** |
+| PUT | `/api/boards/:id` | same as POST | Replace a board's content · **admin** |
+| DELETE | `/api/boards/:id` | | Delete a board and its past games · **admin** || POST | `/api/games` | `{ boardId }` | Returns `{ code, hostKey }` |
 
 ### Socket events
 
-Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {playerId, delta}`, `host:reset`
-Player: `player:join {code, name, playerId?}`, `player:buzz`
+Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {playerId, delta}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {playerId}`, `host:final-judge {playerId, correct}`, `host:final-finish`, `host:final-cancel`
+Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
 ## Project layout
 
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
-server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules), boards.ts, db.ts
-client/src/       views/{Home,Host,Play}.svelte, components/{Board,ClueCard,Scoreboard}.svelte
+server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules incl. final round), boards.ts, db.ts, migrate.ts
+client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,FinalRound,Scoreboard,AdminKeyPrompt}.svelte
+mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app
 ```

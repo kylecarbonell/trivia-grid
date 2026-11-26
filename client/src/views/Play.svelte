@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Board from "../components/Board.svelte";
+  import FinalRound from "../components/FinalRound.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -80,6 +81,12 @@
     if (conn) join(conn.call);
   }
 
+  async function actFinal(event: string, payload: object = {}): Promise<string | null> {
+    if (!conn) return "Not connected";
+    const res = await conn.call(event, payload);
+    return res.ok ? null : res.error;
+  }
+
   async function buzz() {
     if (!conn || !canBuzz) return;
     navigator.vibrate?.(40);
@@ -114,13 +121,17 @@
     {#if !connected}<p class="error">Reconnecting…</p>{/if}
 
     <div class="layout">
-      <Board {view} />
+      {#if view.phase === "final" && view.final}
+        <FinalRound {view} role="player" {me} act={actFinal} />
+      {:else}
+        <Board {view} />
+      {/if}
       <aside class="panel">
         <h3>Scores</h3>
         <Scoreboard {view} {me} />
       </aside>
     </div>
-    <p class="muted hint">Waiting for the host to pick a clue…</p>
+    {#if view.phase !== "final"}<p class="muted hint">Waiting for the host to pick a clue…</p>{/if}
   </main>
 
   {#if view.active}
@@ -179,7 +190,7 @@
   }
   @media (max-width: 860px) {
     .layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   .hint {

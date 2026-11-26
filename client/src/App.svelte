@@ -1,5 +1,7 @@
 <script lang="ts">
   import { route } from "./lib/router.svelte";
+  import BoardEditor from "./views/BoardEditor.svelte";
+  import Boards from "./views/Boards.svelte";
   import Home from "./views/Home.svelte";
   import Host from "./views/Host.svelte";
   import Play from "./views/Play.svelte";
@@ -8,9 +10,19 @@
     const m = route.path.match(/^\/(host|play)\/([A-Za-z]{4})\/?$/);
     return m ? { view: m[1] as "host" | "play", code: m[2].toUpperCase() } : null;
   });
+  const boardRoute = $derived.by(() => {
+    if (/^\/boards\/?$/.test(route.path)) return { view: "list" as const };
+    if (/^\/boards\/new\/?$/.test(route.path)) return { view: "edit" as const, id: undefined };
+    const m = route.path.match(/^\/boards\/(\d+)\/?$/);
+    return m ? { view: "edit" as const, id: Number(m[1]) } : null;
+  });
 </script>
 
-{#if match?.view === "host"}
+{#if boardRoute?.view === "list"}
+  <Boards />
+{:else if boardRoute?.view === "edit"}
+  {#key boardRoute.id ?? "new"}<BoardEditor id={boardRoute.id} />{/key}
+{:else if match?.view === "host"}
   {#key match.code}<Host code={match.code} />{/key}
 {:else if match?.view === "play"}
   {#key match.code}<Play code={match.code} />{/key}

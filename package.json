@@ -2,11 +2,11 @@
   "name": "trivia-grid",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["server", "client"],
+  "workspaces": ["server", "client", "mcp"],
   "scripts": {
     "dev": "concurrently -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
-    "build": "npm run build -w client && npm run build -w server",
-    "check": "npm run check -w server && npm run check -w client",
+    "build": "npm run build -w client && npm run build -w server && npm run build -w mcp",
+    "check": "npm run check -w server && npm run check -w client && npm run check -w mcp",
     "start": "npm run start -w server",
     "db:up": "docker compose up -d db",
     "db:reset": "docker compose down -v && docker compose up -d db"
