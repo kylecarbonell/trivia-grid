@@ -232,7 +232,7 @@
     gap: 1rem;
   }
   .badge {
-    font-size: 0.75rem;
+    font-size: 0.84rem;
     font-weight: 700;
     letter-spacing: 0.15em;
     text-transform: uppercase;
@@ -300,7 +300,7 @@
   }
   .start-btn {
     padding: 0.85rem 1.6rem;
-    font-size: 1.15rem;
+    font-size: 1.29rem;
     font-family: var(--display);
     background: var(--special);
     color: var(--special-ink);
@@ -325,7 +325,7 @@
   .event {
     text-align: center;
     font-weight: 700;
-    font-size: 1.1rem;
+    font-size: 1.23rem;
   }
   .event.good {
     color: var(--mint);
@@ -336,7 +336,7 @@
   .phase {
     text-align: center;
     font-family: var(--display);
-    font-size: 1.2rem;
+    font-size: 1.34rem;
   }
   .called {
     text-align: center;
@@ -355,7 +355,7 @@
     text-align: center;
     font-family: var(--display);
     font-weight: 700;
-    font-size: 1.6rem;
+    font-size: 1.79rem;
     color: var(--mint);
   }
   .judge {
@@ -365,7 +365,7 @@
   }
   .judge button {
     padding: 0.9rem;
-    font-size: 1.15rem;
+    font-size: 1.29rem;
   }
   .controls {
     display: flex;
@@ -440,7 +440,7 @@
   }
   .small {
     margin: 0;
-    font-size: 0.8rem;
+    font-size: 0.9rem;
   }
   .row-label {
     display: flex;

@@ -152,7 +152,7 @@
             <p class="error small">{problem}</p>
           {:else if row.phrase.trim()}
             <div class="preview">
-              <PuzzleBoard board={clean(row.phrase)} category={row.category || "Category"} maxCols={14} />
+              <PuzzleBoard board={clean(row.phrase)} category={row.category || "Category"} />
             </div>
           {/if}
         </li>

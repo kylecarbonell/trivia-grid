@@ -304,7 +304,7 @@
   .badge {
     font-family: var(--display);
     font-weight: 700;
-    font-size: 1.1rem;
+    font-size: 1.23rem;
     letter-spacing: 0.25em;
     text-transform: uppercase;
     background: linear-gradient(90deg, var(--accent-2), var(--mint));
@@ -315,7 +315,7 @@
   .clock {
     font-family: var(--display);
     font-weight: 700;
-    font-size: 1.4rem;
+    font-size: 1.57rem;
     color: var(--mint);
     min-width: 3ch;
   }
@@ -377,12 +377,12 @@
     margin: 0;
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.25rem, 3.6vw, 2.4rem);
+    font-size: clamp(1.4rem, 4.03vw, 2.69rem);
     line-height: 1.2;
     text-wrap: balance;
   }
   .card .front p {
-    font-size: clamp(1.8rem, 6vw, 3.6rem);
+    font-size: clamp(2.02rem, 6.72vw, 4.03rem);
     color: var(--tile-ink);
   }
   .timer {
@@ -425,7 +425,7 @@
     justify-content: center;
   }
   .small {
-    font-size: 0.85rem;
+    font-size: 0.95rem;
   }
   .ok {
     color: var(--mint);
@@ -433,11 +433,11 @@
   }
   .chip {
     padding: 0.35rem 0.75rem;
-    font-size: 0.85rem;
+    font-size: 0.95rem;
     border-radius: 999px;
   }
   .screen-progress {
-    font-size: clamp(1rem, 1.5vw, 1.4rem);
+    font-size: clamp(1.12rem, 1.68vw, 1.57rem);
   }
   .people {
     list-style: none;
@@ -492,7 +492,7 @@
   }
   .reveal .front span {
     font-family: var(--display);
-    font-size: 2.2rem;
+    font-size: 2.46rem;
   }
   .reveal .back {
     background: var(--surface-2);
@@ -507,12 +507,12 @@
   .response {
     font-family: var(--display);
     font-weight: 700;
-    font-size: 1.25rem;
+    font-size: 1.4rem;
     word-break: break-word;
   }
   .wager {
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.95rem;
   }
   .result {
     font-weight: 700;
@@ -549,7 +549,7 @@
   .answer-line {
     margin: 0;
     text-align: center;
-    font-size: 1.2rem;
+    font-size: 1.34rem;
   }
   .answer-line strong {
     color: var(--mint);
@@ -569,12 +569,12 @@
     border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--border);
-    font-size: 1.1rem;
+    font-size: 1.23rem;
   }
   .podium li.winner {
     background: linear-gradient(135deg, rgba(255, 209, 102, 0.22), rgba(63, 228, 176, 0.12));
     border-color: #ffd166;
-    font-size: 1.4rem;
+    font-size: 1.57rem;
     transform: scale(1.02);
   }
   .podium li.me {

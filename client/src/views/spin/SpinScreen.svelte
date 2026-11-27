@@ -198,7 +198,7 @@
   .center-msg {
     place-content: center;
     text-align: center;
-    font-size: 1.5rem;
+    font-size: 1.68rem;
   }
   .reconnect {
     position: fixed;
@@ -214,13 +214,13 @@
     gap: 1rem;
   }
   header h1 {
-    font-size: clamp(1.4rem, 2.6vw, 2.4rem);
+    font-size: clamp(1.57rem, 2.91vw, 2.69rem);
   }
   .join-small {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    font-size: clamp(1rem, 1.5vw, 1.4rem);
+    font-size: clamp(1.12rem, 1.68vw, 1.57rem);
   }
   .qr-small {
     width: clamp(52px, 4.5vw, 80px);
@@ -249,9 +249,9 @@
     gap: 0.6rem;
     align-content: center;
     min-width: 0;
-    font-size: clamp(1rem, 1.4vw, 1.4rem);
-    /* Tiles sized so a 14-letter row fits the column (the column is ~ 100vw - 75vh). */
-    --puzzle-tile: clamp(1.4rem, min(calc((100vw - 75vh) / 19), 6vh), 4rem);
+    font-size: clamp(1.12rem, 1.57vw, 1.57rem);
+    /* Tiles fill the column's width (see PuzzleBoard), capped so the board fits the height. */
+    --puzzle-tile: min(5.2rem, 8vh);
   }
   .side p {
     margin: 0;
@@ -267,7 +267,7 @@
     border-radius: 999px;
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.1rem, 1.9vw, 1.9rem);
+    font-size: clamp(1.23rem, 2.13vw, 2.13rem);
     text-align: center;
     background: var(--surface-2);
     animation: pop 350ms cubic-bezier(0.3, 1.6, 0.5, 1);
@@ -289,13 +289,13 @@
   .solved {
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.4rem, 2.6vw, 2.6rem);
+    font-size: clamp(1.57rem, 2.91vw, 2.91rem);
     color: var(--mint);
   }
   .between {
     margin: 3rem 0 !important;
     font-family: var(--display);
-    font-size: clamp(1.4rem, 2.6vw, 2.6rem);
+    font-size: clamp(1.57rem, 2.91vw, 2.91rem);
     text-align: center;
   }
   .shake {
@@ -373,7 +373,7 @@
     background: var(--surface);
     border-left: 6px solid var(--team);
     text-align: left;
-    font-size: clamp(1rem, 1.5vw, 1.4rem);
+    font-size: clamp(1.12rem, 1.68vw, 1.57rem);
   }
   .lobby-team strong {
     color: var(--team);
@@ -433,7 +433,7 @@
   }
   .welcome h1,
   .final h1 {
-    font-size: clamp(2.2rem, 5vw, 4.5rem);
+    font-size: clamp(2.46rem, 5.6vw, 5.04rem);
   }
   .join-big {
     display: flex;
@@ -456,7 +456,7 @@
   .how p,
   .welcome p {
     margin: 0;
-    font-size: clamp(1rem, 1.8vw, 1.6rem);
+    font-size: clamp(1.12rem, 2.02vw, 1.79rem);
   }
   .url {
     color: var(--mint);
@@ -465,12 +465,12 @@
     max-width: 32ch;
   }
   .big-code {
-    font-size: clamp(3rem, 7vw, 6rem) !important;
+    font-size: clamp(3.36rem, 7.84vw, 6.72rem) !important;
   }
   .names {
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.3rem, 2.4vw, 2.2rem) !important;
+    font-size: clamp(1.46rem, 2.69vw, 2.46rem) !important;
   }
   .podium {
     list-style: none;
@@ -488,7 +488,7 @@
     border-radius: 16px;
     background: var(--surface);
     border: 1px solid var(--border);
-    font-size: clamp(1.2rem, 2.2vw, 2rem);
+    font-size: clamp(1.34rem, 2.46vw, 2.24rem);
   }
   .podium li.winner {
     border-color: #ffd166;
@@ -513,7 +513,7 @@
       width: min(75vw, 60vh);
     }
     .side {
-      --puzzle-tile: clamp(1.4rem, 6vw, 3rem);
+      --puzzle-tile: 3.4rem;
       width: 100%;
     }
   }
