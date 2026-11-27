@@ -3,7 +3,7 @@
   import { apiFetch } from "../../lib/api";
   import { navigate } from "../../lib/router.svelte";
 
-  type SetSummary = { id: number; title: string; questions: number };
+  type SetSummary = { id: number; title: string; questions: number; bonus: number };
   let sets = $state<SetSummary[] | null>(null);
   let error = $state("");
 
@@ -49,7 +49,7 @@
         <li class="panel">
           <div>
             <h3>{s.title}</h3>
-            <span class="muted">{s.questions} {s.questions === 1 ? "question" : "questions"}</span>
+            <span class="muted">{s.questions} {s.questions === 1 ? "question" : "questions"}{s.bonus ? " + bonus round" : ""}</span>
           </div>
           <div class="actions">
             <button onclick={() => navigate(`/survey/sets/${s.id}`)}>Edit</button>

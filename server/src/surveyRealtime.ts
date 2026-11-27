@@ -158,6 +158,25 @@ export function registerSurveyRealtime(io: Server) {
       }),
       (g, changes) => survey.setSurveyOptions(g, changes),
     );
+    // ---- host: bonus round
+    const scheduleBonus = (g: survey.SurveyGame, endsAt: number | null) => {
+      if (endsAt === null) return;
+      setTimeout(() => {
+        if (survey.expireBonusTimer(g, endsAt)) broadcast(g);
+      }, endsAt - Date.now());
+    };
+    onHost("survey:bonus-start", z.object({}), (g) => survey.startBonus(g));
+    onHost(
+      "survey:bonus-setup",
+      z.object({ contestantId: z.string().optional(), playerIds: z.tuple([z.string(), z.string()]).optional() }),
+      (g, { contestantId, playerIds }) => survey.setupBonus(g, contestantId, playerIds),
+    );
+    onHost("survey:bonus-turn", z.object({}), (g) => scheduleBonus(g, survey.startBonusTurn(g)));
+    onHost("survey:bonus-answer", z.object({ index: z.number().int().min(0).max(20).nullable() }), (g, { index }) => survey.bonusAnswer(g, index));
+    onHost("survey:bonus-pass", z.object({}), (g) => survey.bonusPass(g));
+    onHost("survey:bonus-end-turn", z.object({}), (g) => survey.bonusEndTurn(g));
+    onHost("survey:bonus-reveal", z.object({}), (g) => survey.bonusReveal(g));
+    onHost("survey:bonus-next-player", z.object({}), (g) => survey.bonusNextPlayer(g));
     // ---- host: teams (mode and the team list lock when the game starts)
     onHost("survey:mode", z.object({ mode: z.enum(["single", "teams"]) }), (g, { mode }) => survey.setSurveyMode(g, mode));
     onHost("survey:team-add", z.object({ name: z.string().trim().min(1).max(30).optional() }), (g, { name }) => survey.surveyCreateTeam(g, name));

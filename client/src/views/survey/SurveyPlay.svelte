@@ -5,6 +5,7 @@
   import TeamPicker from "../../components/TeamPicker.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import AnswerBoard from "../../components/survey/AnswerBoard.svelte";
+  import BonusBoard from "../../components/survey/BonusBoard.svelte";
   import StrikeMarks from "../../components/survey/StrikeMarks.svelte";
   import { navigate } from "../../lib/router.svelte";
   import type { AckResult } from "../../lib/socket";
@@ -169,6 +170,31 @@
         <h2>You're in!</h2>
         <p class="muted">Waiting for the host to start. Your buzzer appears here when a question comes up.</p>
       </section>
+    {:else if view.phase === "bonus" && view.bonus}
+      {@const b = view.bonus}
+      {@const myTurn = b.stage === "turn" && b.playerIds[b.turn] === me}
+      <div class="q-head">
+        <span class="bonus">⚡ Bonus round</span>
+        <span>for <strong class="for">{nameOf(b.contestantId)}</strong></span>
+      </div>
+      {#if myTurn}
+        <section class="panel decide">
+          <h3>Your turn! Answer fast, out loud.</h3>
+          <p class="muted">Question {b.current + 1} of {b.questions.length}{b.turn === 1 ? ". Don't repeat the first player's answers" : ""}</p>
+          {#if b.questions[b.current].question}<p class="question">{b.questions[b.current].question}</p>{/if}
+        </section>
+        {#if b.timer}<ClueTimerBar timer={b.timer} />{/if}
+      {:else}
+        <p class="status">
+          {#if b.stage === "setup"}{b.playerNames[0]}{b.playerNames[0] !== b.playerNames[1] ? ` and ${b.playerNames[1]}` : ""} will play. Reach {view.bonusTarget} to double the points!
+          {:else if b.stage === "turn"}{b.playerNames[b.turn]} is answering…
+          {:else if b.stage === "between"}{b.playerIds[1] === me ? "You're next! Don't repeat the first player's answers." : `${b.playerNames[1]} is up next.`}
+          {:else if b.stage === "reveal"}Revealing the answers…
+          {:else}{b.won ? `🏆 Bonus won: +${points(b.banked)}!` : `+${points(b.banked)} from the bonus round.`}{/if}
+        </p>
+      {/if}
+      {#if view.event}<p class="event {view.event.tone}">{view.event.text}</p>{/if}
+      <BonusBoard bonus={b} target={view.bonusTarget} />
     {:else if view.phase === "done"}
       <section class="panel center">
         <span class="big-emoji" aria-hidden="true">🏁</span>
@@ -300,6 +326,9 @@
     color: var(--special-ink);
     font-weight: 700;
     font-size: 0.85rem;
+  }
+  .for {
+    color: var(--accent);
   }
   .question {
     margin: 0;

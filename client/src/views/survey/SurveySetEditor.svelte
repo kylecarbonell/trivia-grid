@@ -11,6 +11,7 @@
   const MAX_QUESTIONS = 30;
   const MIN_ANSWERS = 2;
   const MAX_ANSWERS = 8;
+  const BONUS_QUESTIONS = 5;
 
   type Answer = { key: number; text: string; points: number | null };
   type Row = { key: number; question: string; answers: Answer[] };
@@ -20,6 +21,9 @@
 
   let title = $state("");
   let rows = $state<Row[]>([]);
+  /** Bonus round: exactly 5 questions, or none. */
+  let bonusRows = $state<Row[]>([]);
+  const blankBonus = (): Row => ({ key: nextKey++, question: "", answers: Array.from({ length: 4 }, blankAnswer) });
   let loading = $state(true);
   let saving = $state(false);
   let saved = $state(false);
@@ -32,15 +36,16 @@
       if (id === undefined) {
         rows = [blankRow()];
       } else {
-        const set = await apiFetch<{ title: string; questions: { question: string; answers: { text: string; points: number }[] }[] }>(
-          `/api/survey-sets/${id}`,
-        );
+        type Q = { question: string; answers: { text: string; points: number }[] };
+        const set = await apiFetch<{ title: string; questions: Q[]; bonus: Q[] }>(`/api/survey-sets/${id}`);
         title = set.title;
-        rows = set.questions.map((q) => ({
+        const toRow = (q: Q): Row => ({
           key: nextKey++,
           question: q.question,
           answers: q.answers.map((a) => ({ key: nextKey++, text: a.text, points: a.points })),
-        }));
+        });
+        rows = set.questions.map(toRow);
+        bonusRows = set.bonus.map(toRow);
       }
     } catch (err) {
       error = err instanceof Error ? err.message : "Couldn't load the survey set";
@@ -76,7 +81,9 @@
     return "";
   }
 
-  const problems = $derived((title.trim() ? 0 : 1) + rows.filter((r) => problem(r)).length + (rows.length ? 0 : 1));
+  const problems = $derived(
+    (title.trim() ? 0 : 1) + rows.filter((r) => problem(r)).length + (rows.length ? 0 : 1) + bonusRows.filter((r) => problem(r)).length,
+  );
 
   function touch() {
     dirty = true;
@@ -104,13 +111,11 @@
       return;
     }
     saving = true;
-    const body = JSON.stringify({
-      title: title.trim(),
-      questions: rows.map((r) => ({
-        question: r.question.trim(),
-        answers: filled(r).map((a) => ({ text: a.text.trim(), points: a.points })),
-      })),
+    const toBody = (r: Row) => ({
+      question: r.question.trim(),
+      answers: filled(r).map((a) => ({ text: a.text.trim(), points: a.points })),
     });
+    const body = JSON.stringify({ title: title.trim(), questions: rows.map(toBody), bonus: bonusRows.map(toBody) });
     try {
       if (id === undefined) {
         const res = await apiFetch<{ id: number }>("/api/survey-sets", { method: "POST", body });
@@ -122,7 +127,7 @@
       dirty = false;
       saved = true;
       // The server stores answers highest first; show them that way too.
-      for (const r of rows) r.answers = [...filled(r)].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+      for (const r of [...rows, ...bonusRows]) r.answers = [...filled(r)].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
     } catch (err) {
       error = err instanceof Error ? err.message : "Couldn't save";
     } finally {
@@ -136,34 +141,20 @@
   }
 </script>
 
-{#if loading}
-  <main class="page"><p class="muted">Loading…</p></main>
-{:else}
-  <main class="page editor">
-    <header>
-      <button class="ghost back" onclick={leave}>← Survey sets</button>
-      <input class="title" class:invalid={showErrors && !title.trim()} bind:value={title} oninput={touch} maxlength="100" placeholder="Survey set title" aria-label="Survey set title" />
-      <div class="save">
-        {#if saved && !dirty}<span class="ok">Saved</span>{/if}
-        <button class="primary" onclick={save} disabled={saving}>{saving ? "Saving…" : id === undefined ? "Create set" : "Save changes"}</button>
-      </div>
-    </header>
-    {#if error}<p class="error">{error}</p>{/if}
-    <p class="muted hint">
-      One question per round, played in this order. Each has {MIN_ANSWERS} to {MAX_ANSWERS} survey answers with points (how many people out of 100 said it); points can add up to at most 100. The board shows the highest first.
-    </p>
-
+{#snippet questionList(list: Row[], bonus: boolean)}
     <ol class="rows">
-      {#each rows as row, i (row.key)}
+      {#each list as row, i (row.key)}
         {@const issue = problem(row)}
         <li class="panel" class:bad={showErrors && !!issue} animate:flip={{ duration: 200 }}>
           <div class="q-line">
             <span class="num">{i + 1}</span>
-            <input class="question" bind:value={row.question} oninput={touch} maxlength="200" placeholder="Name something people bring to the beach" aria-label={`Question ${i + 1}`} />
+            <input class="question" bind:value={row.question} oninput={touch} maxlength="200" placeholder="Name something people bring to the beach" aria-label={`${bonus ? "Bonus question" : "Question"} ${i + 1}`} />
             <div class="tools">
-              <button class="icon" onclick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">↑</button>
-              <button class="icon" onclick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Move down">↓</button>
-              <button class="icon danger" onclick={() => { rows.splice(i, 1); touch(); }} aria-label="Remove question">✕</button>
+              {#if !bonus}
+                <button class="icon" onclick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">↑</button>
+                <button class="icon" onclick={() => move(i, 1)} disabled={i === list.length - 1} aria-label="Move down">↓</button>
+                <button class="icon danger" onclick={() => { list.splice(i, 1); touch(); }} aria-label="Remove question">✕</button>
+              {/if}
             </div>
           </div>
           <ol class="answers">
@@ -185,7 +176,41 @@
         </li>
       {/each}
     </ol>
+{/snippet}
+
+{#if loading}
+  <main class="page"><p class="muted">Loading…</p></main>
+{:else}
+  <main class="page editor">
+    <header>
+      <button class="ghost back" onclick={leave}>← Survey sets</button>
+      <input class="title" class:invalid={showErrors && !title.trim()} bind:value={title} oninput={touch} maxlength="100" placeholder="Survey set title" aria-label="Survey set title" />
+      <div class="save">
+        {#if saved && !dirty}<span class="ok">Saved</span>{/if}
+        <button class="primary" onclick={save} disabled={saving}>{saving ? "Saving…" : id === undefined ? "Create set" : "Save changes"}</button>
+      </div>
+    </header>
+    {#if error}<p class="error">{error}</p>{/if}
+    <p class="muted hint">
+      One question per round, played in this order. Each has {MIN_ANSWERS} to {MAX_ANSWERS} survey answers with points (how many people out of 100 said it); points can add up to at most 100. The board shows the highest first.
+    </p>
+
+    {@render questionList(rows, false)}
     <button class="ghost add" onclick={() => { rows.push(blankRow()); touch(); }} disabled={rows.length >= MAX_QUESTIONS}>+ Add question</button>
+
+    <section class="bonus-head">
+      <h2>⚡ Bonus round</h2>
+      {#if bonusRows.length}
+        <button class="ghost danger" onclick={() => confirm("Remove the bonus round questions?") && ((bonusRows = []), touch())}>Remove bonus round</button>
+      {/if}
+    </section>
+    {#if bonusRows.length}
+      <p class="muted hint">Played after the last question, if the host chooses: {BONUS_QUESTIONS} quick questions answered by two players against the clock. Shorter answer lists of very common answers work best.</p>
+      {@render questionList(bonusRows, true)}
+    {:else}
+      <p class="muted hint">Optional. Add {BONUS_QUESTIONS} quick questions and the host can play a bonus round after the last question.</p>
+      <button class="ghost add" onclick={() => { bonusRows = Array.from({ length: BONUS_QUESTIONS }, blankBonus); touch(); }}>+ Add a bonus round</button>
+    {/if}
   </main>
 {/if}
 
@@ -327,5 +352,16 @@
   }
   .add {
     justify-self: start;
+  }
+  .bonus-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .bonus-head h2 {
+    margin: 0;
   }
 </style>

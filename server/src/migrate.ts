@@ -72,6 +72,18 @@ const MIGRATIONS = [
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_set_id INT REFERENCES survey_sets(id)",
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_round INT NOT NULL DEFAULT 0",
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_ramp BOOLEAN NOT NULL DEFAULT false",
+  // Top Answers bonus round: 5 extra questions per set, played once per game.
+  "ALTER TABLE survey_questions ADD COLUMN IF NOT EXISTS bonus BOOLEAN NOT NULL DEFAULT false",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_bonus_done BOOLEAN NOT NULL DEFAULT false",
+];
+
+// Bonus round questions for the starter set.
+const STARTER_BONUS: { question: string; answers: [string, number][] }[] = [
+  { question: "Name a breakfast food", answers: [["Eggs", 34], ["Pancakes", 22], ["Cereal", 17], ["Bacon", 12], ["Toast", 9]] },
+  { question: "Name something with wheels", answers: [["Car", 41], ["Bicycle", 23], ["Skateboard", 12], ["Bus", 10], ["Wagon", 6]] },
+  { question: "Name a month with cold weather", answers: [["January", 38], ["December", 29], ["February", 21], ["November", 8]] },
+  { question: "Name something people do at the beach", answers: [["Swim", 36], ["Sunbathe", 25], ["Build sandcastles", 16], ["Surf", 10], ["Read", 6]] },
+  { question: "Name a fruit that's yellow", answers: [["Banana", 52], ["Lemon", 28], ["Pineapple", 9], ["Mango", 6]] },
 ];
 
 // A starter survey set so Top Answers is playable on first boot.
@@ -118,14 +130,13 @@ export async function migrate() {
     const set = await pool.query<{ id: number }>(
       "INSERT INTO survey_sets (title) VALUES ('Starter Surveys') RETURNING id",
     );
-    for (const [i, q] of STARTER_SURVEYS.entries()) {
+    const all = [...STARTER_SURVEYS.map((q) => ({ q, bonus: false })), ...STARTER_BONUS.map((q) => ({ q, bonus: true }))];
+    for (const [i, { q, bonus }] of all.entries()) {
       const answers = q.answers.map(([text, points]) => ({ text, points }));
-      await pool.query("INSERT INTO survey_questions (set_id, question, answers, position) VALUES ($1, $2, $3, $4)", [
-        set.rows[0].id,
-        q.question,
-        JSON.stringify(answers),
-        i,
-      ]);
+      await pool.query(
+        "INSERT INTO survey_questions (set_id, question, answers, position, bonus) VALUES ($1, $2, $3, $4, $5)",
+        [set.rows[0].id, q.question, JSON.stringify(answers), i, bonus],
+      );
     }
   }
 

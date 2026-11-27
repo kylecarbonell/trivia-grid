@@ -6,6 +6,7 @@
   import MusicToggle from "../../components/MusicToggle.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import AnswerBoard from "../../components/survey/AnswerBoard.svelte";
+  import BonusBoard from "../../components/survey/BonusBoard.svelte";
   import StrikeMarks from "../../components/survey/StrikeMarks.svelte";
   import { createJoinLink } from "../../lib/joinLink.svelte";
   import { connectSurvey, multiplierLabel, points, type SurveyView } from "../../lib/survey";
@@ -124,6 +125,34 @@
           {view.players.length ? `${view.players.length} in. Waiting for the host to start…` : "Waiting for players…"}
         </p>
       </section>
+    {:else if view.phase === "bonus" && view.bonus}
+      {@const b = view.bonus}
+      <header>
+        <h1>⚡ Bonus round <span class="muted for">for {nameOf(b.contestantId)}</span></h1>
+        <span class="join-small"><span>Reach <strong>{view.bonusTarget}</strong> to double it!</span></span>
+      </header>
+      <div class="under">
+        {#if b.stage === "setup"}
+          <p class="who"><strong>{b.playerNames[0]}</strong>{b.playerNames[0] !== b.playerNames[1] ? ` and ${b.playerNames[1]}` : ""}: 5 quick questions, twice.</p>
+        {:else if b.stage === "turn"}
+          <p class="who"><strong>{b.playerNames[b.turn]}</strong> · question {b.current + 1} of {b.questions.length}</p>
+          <p class="question">{b.questions[b.current].question}</p>
+          {#if b.timer}<div class="timer"><ClueTimerBar timer={b.timer} /></div>{/if}
+        {:else if b.stage === "between"}
+          <p class="who"><strong>{b.playerNames[1]}</strong>, you're up next. Don't repeat the first answers!</p>
+        {:else if b.stage === "done"}
+          <p class="who"><strong>{b.won ? `🏆 ${nameOf(b.contestantId)} did it!` : "So close!"}</strong> +{points(b.banked)}</p>
+        {/if}
+      </div>
+      <div class="board-wrap" class:shake>
+        <BonusBoard bonus={b} target={view.bonusTarget} large />
+        {#if bigX}
+          {#key bigX.key}<div class="big-x" aria-hidden="true"><span>✕</span></div>{/key}
+        {/if}
+      </div>
+      {#if banner}
+        <div class="under">{#key banner.key}<p class="banner {banner.tone}">{banner.text}</p>{/key}</div>
+      {/if}
     {:else if view.phase === "done"}
       <section class="final">
         <h1>Final standings</h1>
@@ -228,6 +257,9 @@
   header h1 {
     margin: 0;
     font-size: clamp(1.5rem, 2.8vw, 2.6rem);
+  }
+  .for {
+    font-size: 0.7em;
   }
   .join-small {
     display: flex;

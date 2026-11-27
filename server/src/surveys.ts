@@ -2,15 +2,18 @@ import { z } from "zod";
 import { pool, tx } from "./db.js";
 
 /**
- * Top Answers survey sets: a title and an ordered list of questions, each with
- * 2 to 8 survey answers worth points (stored highest first).
+ * Top Answers survey sets: a title, an ordered list of questions, each with
+ * 2 to 8 survey answers worth points (stored highest first), and optionally
+ * exactly 5 bonus round questions.
  */
 
 export type SurveyAnswer = { text: string; points: number };
 export type SurveyQuestion = { id: number; question: string; answers: SurveyAnswer[] };
-export type SurveySet = { id: number; title: string; questions: SurveyQuestion[] };
+export type SurveySet = { id: number; title: string; questions: SurveyQuestion[]; bonus: SurveyQuestion[] };
 
 export const MAX_ANSWERS = 8;
+/** The bonus round always has this many questions. */
+export const BONUS_QUESTIONS = 5;
 
 const answer = z.object({
   text: z.string().trim().min(1, "Answers can't be empty").max(40, "Answers are at most 40 characters"),
@@ -36,12 +39,19 @@ const question = z
 export const surveySetInput = z.object({
   title: z.string().trim().min(1).max(100),
   questions: z.array(question).min(1).max(30),
+  /** Bonus round questions: exactly 5, or none (no bonus round for this set). */
+  bonus: z
+    .array(question)
+    .default([])
+    .refine((b) => b.length === 0 || b.length === BONUS_QUESTIONS, `The bonus round needs exactly ${BONUS_QUESTIONS} questions (or none)`),
 });
 export type SurveySetInput = z.infer<typeof surveySetInput>;
 
 export async function listSurveySets() {
-  const { rows } = await pool.query<{ id: number; title: string; questions: number }>(
-    `SELECT s.id, s.title, COUNT(q.id)::int AS questions
+  const { rows } = await pool.query<{ id: number; title: string; questions: number; bonus: number }>(
+    `SELECT s.id, s.title,
+            (COUNT(q.id) FILTER (WHERE NOT q.bonus))::int AS questions,
+            (COUNT(q.id) FILTER (WHERE q.bonus))::int AS bonus
        FROM survey_sets s LEFT JOIN survey_questions q ON q.set_id = s.id
       GROUP BY s.id ORDER BY s.created_at DESC`,
   );
@@ -51,21 +61,25 @@ export async function listSurveySets() {
 export async function loadSurveySet(id: number): Promise<SurveySet | null> {
   const set = await pool.query<{ id: number; title: string }>("SELECT id, title FROM survey_sets WHERE id = $1", [id]);
   if (!set.rows[0]) return null;
-  const { rows } = await pool.query<SurveyQuestion>(
-    "SELECT id, question, answers FROM survey_questions WHERE set_id = $1 ORDER BY position",
+  const { rows } = await pool.query<SurveyQuestion & { bonus: boolean }>(
+    "SELECT id, question, answers, bonus FROM survey_questions WHERE set_id = $1 ORDER BY bonus, position",
     [id],
   );
-  return { ...set.rows[0], questions: rows };
+  const strip = ({ bonus: _, ...q }: SurveyQuestion & { bonus: boolean }) => q;
+  return {
+    ...set.rows[0],
+    questions: rows.filter((q) => !q.bonus).map(strip),
+    bonus: rows.filter((q) => q.bonus).map(strip),
+  };
 }
 
 async function insertQuestions(client: import("pg").PoolClient, setId: number, input: SurveySetInput) {
-  for (const [i, q] of input.questions.entries()) {
-    await client.query("INSERT INTO survey_questions (set_id, question, answers, position) VALUES ($1, $2, $3, $4)", [
-      setId,
-      q.question,
-      JSON.stringify(q.answers),
-      i,
-    ]);
+  const all = [...input.questions.map((q) => ({ q, bonus: false })), ...input.bonus.map((q) => ({ q, bonus: true }))];
+  for (const [i, { q, bonus }] of all.entries()) {
+    await client.query(
+      "INSERT INTO survey_questions (set_id, question, answers, position, bonus) VALUES ($1, $2, $3, $4, $5)",
+      [setId, q.question, JSON.stringify(q.answers), i, bonus],
+    );
   }
 }
 

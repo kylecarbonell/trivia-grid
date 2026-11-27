@@ -195,7 +195,7 @@ api.get("/games/:code/kind", async (req, res) => {
 function firstIssue(err: z.ZodError): string {
   const issue = err.issues[0];
   if (!issue) return "Invalid input";
-  const label = { puzzles: "Puzzle", questions: "Question" }[String(issue.path[0])];
+  const label = { puzzles: "Puzzle", questions: "Question", bonus: "Bonus question" }[String(issue.path[0])];
   let where = label && issue.path.length >= 2 ? `${label} ${Number(issue.path[1]) + 1}: ` : "";
   if (label && issue.path[2] === "answers" && typeof issue.path[3] === "number") where += `answer ${issue.path[3] + 1}: `;
   return where + issue.message;

@@ -48,7 +48,7 @@ Edits apply to new games. A game that's already running keeps the version of the
 | `create_survey_set` | Saves a new survey set |
 | `update_survey_set` | Replaces a set's title and questions |
 
-The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. The puzzle tools carry the puzzle rules: well-known phrases of mostly two to four words, a short category each, only letters, digits, spaces and ' & - . , ! ? :, no word over 14 letters, no repeats. If the app rejects a puzzle, Claude sees which one and why, and fixes it. Claude Desktop's "+" menu has a **make_board** prompt (asks for a topic) a **make_puzzles** prompt (asks for a theme and how many puzzles) and a **make_survey** prompt (same, for survey questions). The survey tools carry their own guide: open "name something…" prompts, 4–8 short answers, realistic points (out of 100 people surveyed) adding up to at most 100, highest first.
+The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. The puzzle tools carry the puzzle rules: well-known phrases of mostly two to four words, a short category each, only letters, digits, spaces and ' & - . , ! ? :, no word over 14 letters, no repeats. If the app rejects a puzzle, Claude sees which one and why, and fixes it. Claude Desktop's "+" menu has a **make_board** prompt (asks for a topic) a **make_puzzles** prompt (asks for a theme and how many puzzles) and a **make_survey** prompt (same, for survey questions). The survey tools carry their own guide: open "name something…" prompts, 4–8 short answers, realistic points (out of 100 people surveyed) adding up to at most 100, highest first, plus 5 quick bonus round questions.
 
 **Setup (once):**
 
@@ -228,15 +228,22 @@ An original survey board game: each question has hidden survey answers ("we aske
 2. **Play or pass.** The face-off winner taps **Play** or **Pass** on their phone (or the host does it for them). Pass hands the question to the face-off opponent (or the next player/team).
 3. **Play.** The controller names answers out loud; the host flips each one or gives a **strike**. Every revealed answer adds its points to the **pot**. Clear the board and the controller banks the pot.
 4. **Steal.** After **3 strikes**, someone else gets one answer to steal. With two players/teams in the game, the other side steals directly; with more, the others buzz and the first one in steals. A right answer takes the whole pot (including that answer); a wrong one gives the pot to the controller.
-5. Afterwards the host can **Show the rest** of the board (no points) and move to the **Next question**. After the last one: final standings.
+5. Afterwards the host can **Show the rest** of the board (no points) and move to the **Next question**. After the last one: final standings, or first the bonus round.
+
+**⚡ Bonus round** (optional, once per game). If the survey set has 5 bonus questions, the host gets a **Bonus round** button after the last question (or from the final standings).
+- It's played for the leader by default; the host can pick another player or team. In team mode two teammates play (or one twice if the team has one player); in single mode the player plays both turns or the host picks a partner, and the points still go to the player it's for.
+- **First turn:** the first player answers all 5 questions out loud against a 20-second clock (when the answer timer is on). The host taps the matching survey answer, **No match**, or **Pass** to come back to it after the others. **End turn** stops early.
+- **Reveal:** the host flips the answers on the big screen one at a time, with their points.
+- **Second turn:** the first turn's answers are covered on the screen and phones, and the second player gets 25 seconds. Repeating a first-turn answer buzzes and they must answer again (the host's buttons mark those answers).
+- **Score:** after both turns are revealed, the points are added to the score, and if they total **200 or more they're doubled**.
 
 **Options** (host panel, any time): **Hide questions** (phones get only the buzzer until the question is over), **Answer timer** (off, or 5–60 seconds; it restarts after each answer or strike, and when it runs out the host decides whether it's a strike), **Buzzer delay** (off or 2–5 seconds), **Bonus points at the end** (the second-to-last question is worth double and the last triple), and **Theme**. Music and hide/show QR work as in the other games.
 
 **Team mode.** Pick **Single** or **Teams** (2–8) on the home page or in the host's **Game mode** panel until **Start game**. Players enter a name, then join or start a team. Teammates share **one buzzer** (the first teammate's buzz counts for the team, and everyone sees who buzzed) and **one score**, and play each question together. Teams with nobody on them are skipped. The host can rename, add or remove teams in the lobby and move players between questions.
 
-**Survey sets.** A *Starter Surveys* set of 5 is added automatically. Make your own at **Create or edit surveys** (`/survey/sets`): a question and 2–8 answers with points each. Points add up to at most 100, and the board shows the highest first.
+**Survey sets.** A *Starter Surveys* set (5 questions plus a bonus round) is added automatically. Make your own at **Create or edit surveys** (`/survey/sets`): a question and 2–8 answers with points each. Points add up to at most 100, and the board shows the highest first. **Add a bonus round** at the bottom adds exactly 5 bonus questions (or remove it for no bonus round).
 
-**Saving.** Players, teams, scores and options are saved. If the server restarts mid-question, that question is replayed from the start; finished questions stay finished.
+**Saving.** Players, teams, scores and options are saved. If the server restarts mid-question, that question is replayed from the start; finished questions stay finished. A finished bonus round stays finished; one interrupted by a restart can be played again from the standings.
 
 ## Architecture
 
@@ -266,7 +273,7 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 | GET | `/api/games/:code/kind` | | `trivia`, `spin` or `survey`, so the Join form can route |
 | GET/POST | `/api/puzzle-sets` | `{ title, puzzles: [{ category, phrase }] }` | List / create Spin & Solve puzzle sets |
 | GET/PUT/DELETE | `/api/puzzle-sets/:id` | same as POST | Read / replace / delete a set |
-| GET/POST | `/api/survey-sets` | `{ title, questions: [{ question, answers: [{ text, points }] }] }` | List / create Top Answers survey sets |
+| GET/POST | `/api/survey-sets` | `{ title, questions: [{ question, answers: [{ text, points }] }], bonus?: [5 questions, same shape] }` | List / create Top Answers survey sets |
 | GET/PUT/DELETE | `/api/survey-sets/:id` | same as POST | Read / replace / delete a set |
 | POST | `/api/survey/games` | `{ setId, theme?, mode?: "single" \| "teams", teamCount?: 2-8 }` | New Top Answers game: `{ code, hostKey }` |
 | POST | `/api/spin/games` | `{ setId, theme?, mode?: "single" \| "teams", teamCount?: 2-8 }` | New Spin & Solve game: `{ code, hostKey }` |
@@ -277,7 +284,7 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, buzzDelaySeconds?, theme?}`, `host:open-buzzers`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
 Big screen: `screen:join {code}`
 Spin & Solve (`spin:` prefix, state arrives as `spin:state`): `spin:host:join`, `spin:screen:join`, `spin:player:join`, `spin:spin`, `spin:buy-vowel`, `spin:solve`, `spin:set-team {teamId}`, `spin:create-team {name}`, host `spin:start`, `spin:letter {letter}`, `spin:solve-result {correct}`, `spin:cancel`, `spin:mode {mode}`, `spin:team-add`, `spin:team-rename`, `spin:team-remove`, `spin:team-assign`, `spin:next`, `spin:reveal`, `spin:skip-turn`, `spin:accept-solve`, `spin:adjust`, `spin:theme`
-Top Answers (`survey:` prefix, state arrives as `survey:state`): `survey:host:join`, `survey:screen:join`, `survey:player:join`, player `survey:buzz`, `survey:decide {play}`, `survey:set-team`, `survey:create-team`, host `survey:start`, `survey:next`, `survey:open-buzzers`, `survey:answer {index}`, `survey:strike`, `survey:decide {play}`, `survey:control {contestantId}`, `survey:end`, `survey:reveal-rest`, `survey:timer-start`, `survey:timer-stop`, `survey:adjust`, `survey:options {theme?, hideQuestions?, timerSeconds?, buzzDelaySeconds?, rampUp?}`, `survey:mode`, `survey:team-add`, `survey:team-rename`, `survey:team-remove`, `survey:team-assign`
+Top Answers (`survey:` prefix, state arrives as `survey:state`): `survey:host:join`, `survey:screen:join`, `survey:player:join`, player `survey:buzz`, `survey:decide {play}`, `survey:set-team`, `survey:create-team`, host `survey:start`, `survey:next`, `survey:open-buzzers`, `survey:answer {index}`, `survey:strike`, `survey:decide {play}`, `survey:control {contestantId}`, `survey:end`, `survey:reveal-rest`, `survey:timer-start`, `survey:timer-stop`, `survey:adjust`, `survey:options {theme?, hideQuestions?, timerSeconds?, buzzDelaySeconds?, rampUp?}`, `survey:mode`, `survey:team-add`, `survey:team-rename`, `survey:team-remove`, `survey:team-assign`, bonus round `survey:bonus-start`, `survey:bonus-setup {contestantId?, playerIds?}`, `survey:bonus-turn`, `survey:bonus-answer {index | null}`, `survey:bonus-pass`, `survey:bonus-end-turn`, `survey:bonus-reveal`, `survey:bonus-next-player`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
@@ -288,7 +295,7 @@ db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (trivia rules), boards.ts, db.ts, migrate.ts,
                   spin.ts + spinRealtime.ts (Spin & Solve rules and events), puzzles.ts (puzzle sets),
                   survey.ts + surveyRealtime.ts (Top Answers rules and events), surveys.ts (survey sets)
-client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad,SpinTeamEditor}.svelte, views/survey/{SurveyHost,SurveyPlay,SurveyScreen,SurveySets,SurveySetEditor}.svelte, components/survey/{AnswerBoard,StrikeMarks,SurveySettings}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
+client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad,SpinTeamEditor}.svelte, views/survey/{SurveyHost,SurveyPlay,SurveyScreen,SurveySets,SurveySetEditor}.svelte, components/survey/{AnswerBoard,BonusBoard,StrikeMarks,SurveySettings}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards, puzzle sets and survey sets)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

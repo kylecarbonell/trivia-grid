@@ -18,6 +18,10 @@ import { loadSurveySet, type SurveyQuestion } from "./surveys.js";
  */
 
 export const MAX_STRIKES = 3;
+/** Bonus round: reach this many points over both turns and the points are doubled. */
+export const BONUS_TARGET = 200;
+/** Seconds on the clock for the first and second bonus turns (when the answer timer is on). */
+export const BONUS_SECONDS = [20, 25] as const;
 const TEAM_NAMES = ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Pink", "Teal"];
 
 // ---------------------------------------------------------------- state
@@ -74,18 +78,46 @@ type Round = {
   banked: number;
 };
 
+/** One bonus answer: which survey answer it matched (null = no match). */
+type BonusResult = { answer: number | null; entered: boolean; revealed: boolean };
+
+/**
+ * Bonus round: one contestant, two turns (two players, or one player twice).
+ * Each turn answers the same 5 questions against the clock; the host taps the
+ * matching survey answer. The answers are revealed one by one after each turn,
+ * and a second-turn answer that repeats the first turn's must be changed.
+ */
+type Bonus = {
+  /** setup: host picks who plays · turn: answering · reveal: flipping the answers · between: second player gets ready · done */
+  stage: "setup" | "turn" | "reveal" | "between" | "done";
+  contestantId: string;
+  playerIds: [string, string];
+  turn: 0 | 1;
+  /** Question being answered (during a turn). */
+  current: number;
+  results: [BonusResult[], BonusResult[]];
+  timer: { endsAt: number; durationMs: number; expired: boolean } | null;
+  won: boolean;
+  banked: number;
+};
+
 export type SurveyGame = {
   id: number;
   code: string;
   hostKeyHash: string;
   setTitle: string;
   questions: SurveyQuestion[];
+  /** Bonus round questions (5, or none if the set has no bonus round). */
+  bonusQuestions: SurveyQuestion[];
   mode: SurveyMode;
   players: Map<string, SurveyPlayer>;
   order: string[];
   teams: Map<string, SurveyTeam>;
-  phase: "lobby" | "playing" | "done";
+  phase: "lobby" | "playing" | "bonus" | "done";
   round: Round | null;
+  bonus: Bonus | null;
+  /** The bonus round has been played (it's played once per game). */
+  bonusDone: boolean;
   nextIndex: number;
   options: SurveyOptions;
   event: { seq: number; text: string; tone: "good" | "bad" | "info" } | null;
@@ -118,6 +150,7 @@ function freshGame(
   hostKeyHash: string,
   setTitle: string,
   questions: SurveyQuestion[],
+  bonusQuestions: SurveyQuestion[],
   mode: SurveyMode,
   options: SurveyOptions,
 ): SurveyGame {
@@ -127,12 +160,15 @@ function freshGame(
     hostKeyHash,
     setTitle,
     questions,
+    bonusQuestions,
     mode,
     players: new Map(),
     order: [],
     teams: new Map(),
     phase: "lobby",
     round: null,
+    bonus: null,
+    bonusDone: false,
     nextIndex: 0,
     options,
     event: null,
@@ -163,7 +199,7 @@ export async function createSurveyGame(setId: number, opts: SurveyGameOptions = 
       [code, setId, hostKeyHash, theme, mode, options.hideQuestions, options.timerSeconds, options.buzzDelaySeconds, options.rampUp],
     );
     if (rows[0]) {
-      const game = freshGame(rows[0].id, code, hostKeyHash, set.title, set.questions, mode, options);
+      const game = freshGame(rows[0].id, code, hostKeyHash, set.title, set.questions, set.bonus, mode, options);
       if (mode === "teams") {
         const n = Math.min(Math.max(opts.teamCount ?? 2, 2), MAX_TEAMS);
         for (let i = 0; i < n; i++) await addTeam(game);
@@ -199,9 +235,10 @@ async function loadSurveyGame(code: string): Promise<SurveyGame | null> {
     timer_seconds: number;
     buzz_delay_seconds: number;
     survey_ramp: boolean;
+    survey_bonus_done: boolean;
   }>(
     `SELECT id, survey_set_id, host_key_hash, theme, started, survey_round, mode, hide_questions, timer_seconds,
-            buzz_delay_seconds, survey_ramp
+            buzz_delay_seconds, survey_ramp, survey_bonus_done
        FROM games WHERE code = $1 AND kind = 'survey'`,
     [code],
   );
@@ -216,7 +253,8 @@ async function loadSurveyGame(code: string): Promise<SurveyGame | null> {
     buzzDelaySeconds: row.buzz_delay_seconds,
     rampUp: row.survey_ramp,
   };
-  const game = freshGame(row.id, code, row.host_key_hash, set.title, set.questions, row.mode === "teams" ? "teams" : "single", options);
+  const game = freshGame(row.id, code, row.host_key_hash, set.title, set.questions, set.bonus, row.mode === "teams" ? "teams" : "single", options);
+  game.bonusDone = row.survey_bonus_done;
   const teams = await pool.query<SurveyTeam>("SELECT id, name, score, position FROM game_teams WHERE game_id = $1 ORDER BY position", [row.id]);
   for (const t of teams.rows) game.teams.set(t.id, t);
   const players = await pool.query<{ id: string; name: string; score: number; team_id: string | null }>(
@@ -518,6 +556,13 @@ export async function startSurveyGame(game: SurveyGame): Promise<number | null> 
  * Returns when the read-the-question buzzer lock ends, or null.
  */
 export function nextQuestion(game: SurveyGame): number | null {
+  if (game.phase === "bonus") {
+    // After the bonus round: final standings.
+    if (game.bonus?.stage !== "done") throw new GameError("Finish the bonus round first");
+    game.phase = "done";
+    game.bonus = null;
+    return null;
+  }
   if (game.phase !== "playing") throw new GameError("The game isn't in progress");
   if (game.round && game.round.stage !== "over") throw new GameError("Finish this question first (or end it)");
   if (game.nextIndex >= game.questions.length) {
@@ -835,6 +880,202 @@ export function surveyBuzz(game: SurveyGame, playerId: string): boolean {
   return true;
 }
 
+// ---------------------------------------------------------------- bonus round
+
+const bonusResults = (): BonusResult[] =>
+  Array.from({ length: BONUS_QUESTIONS_COUNT }, () => ({ answer: null, entered: false, revealed: false }));
+const BONUS_QUESTIONS_COUNT = 5;
+
+function requireBonus(game: SurveyGame, ...stages: Bonus["stage"][]): Bonus {
+  const b = game.bonus;
+  if (game.phase !== "bonus" || !b) throw new GameError("The bonus round isn't on");
+  if (!stages.includes(b.stage)) throw new GameError("Not right now");
+  return b;
+}
+
+/** Whether the host can start the bonus round now (and why not). */
+export function bonusBlocker(game: SurveyGame): string | null {
+  if (game.bonusQuestions.length !== BONUS_QUESTIONS_COUNT) return "This survey set has no bonus round questions";
+  if (game.bonusDone) return "The bonus round has already been played";
+  const between = game.phase === "playing" && (!game.round || game.round.stage === "over") && game.nextIndex >= game.questions.length;
+  if (!between && game.phase !== "done") return "The bonus round comes after the last question";
+  if (!playable(game).length) return "Nobody can play it";
+  return null;
+}
+
+/** Players who can play for a contestant: its members (team), or anyone (single mode: pick a partner). */
+function bonusCandidates(game: SurveyGame, contestantId: string): string[] {
+  if (game.mode === "teams") return contestants(game).find((c) => c.id === contestantId)?.memberIds ?? [];
+  return game.order;
+}
+
+function defaultBonusPlayers(game: SurveyGame, contestantId: string): [string, string] {
+  if (game.mode === "teams") {
+    const m = bonusCandidates(game, contestantId);
+    return [m[0], m[1] ?? m[0]];
+  }
+  // Single mode: the leader plays both turns unless the host picks a partner.
+  return [contestantId, contestantId];
+}
+
+/** Host: start the bonus round, for the leader by default. */
+export function startBonus(game: SurveyGame) {
+  const blocked = bonusBlocker(game);
+  if (blocked) throw new GameError(blocked);
+  const leader = [...playable(game)].sort((a, b) => b.score - a.score)[0];
+  game.phase = "bonus";
+  game.round = null;
+  game.bonus = {
+    stage: "setup",
+    contestantId: leader.id,
+    playerIds: defaultBonusPlayers(game, leader.id),
+    turn: 0,
+    current: 0,
+    results: [bonusResults(), bonusResults()],
+    timer: null,
+    won: false,
+    banked: 0,
+  };
+  event(game, `⚡ Bonus round for ${leader.name}! Score ${BONUS_TARGET} points to double them.`, "info");
+}
+
+/** Host: choose who plays the bonus round (before it starts). */
+export function setupBonus(game: SurveyGame, contestantId?: string, playerIds?: [string, string]) {
+  const b = requireBonus(game, "setup");
+  if (contestantId && contestantId !== b.contestantId) {
+    if (!playable(game).some((c) => c.id === contestantId)) throw new GameError("Unknown player or team");
+    b.contestantId = contestantId;
+    b.playerIds = defaultBonusPlayers(game, contestantId);
+  }
+  if (playerIds) {
+    const ok = bonusCandidates(game, b.contestantId);
+    if (!playerIds.every((id) => ok.includes(id))) {
+      throw new GameError(game.mode === "teams" ? "Pick players from that team" : "Unknown player");
+    }
+    b.playerIds = playerIds;
+  }
+}
+
+/** Host: start a turn (first from setup, second once the first is revealed). Returns the clock's end, or null. */
+export function startBonusTurn(game: SurveyGame): number | null {
+  const b = requireBonus(game, "setup", "between");
+  b.stage = "turn";
+  b.current = 0;
+  const name = game.players.get(b.playerIds[b.turn])?.name ?? "?";
+  const seconds = BONUS_SECONDS[b.turn];
+  if (game.options.timerSeconds > 0) {
+    b.timer = { endsAt: Date.now() + seconds * 1000, durationMs: seconds * 1000, expired: false };
+  }
+  event(game, `${name}: ${BONUS_QUESTIONS_COUNT} questions${b.timer ? `, ${seconds} seconds` : ""}. Go!`, "info");
+  return b.timer?.endsAt ?? null;
+}
+
+/** The next unanswered question after `from` (wrapping), or -1 when all are in. */
+function nextOpen(results: BonusResult[], from: number): number {
+  for (let step = 1; step <= results.length; step++) {
+    const i = (from + step) % results.length;
+    if (!results[i].entered) return i;
+  }
+  return -1;
+}
+
+function endBonusTurn(game: SurveyGame, b: Bonus) {
+  for (const r of b.results[b.turn]) r.entered = true;
+  b.stage = "reveal";
+  b.timer = null;
+  event(game, "Time to see the answers!", "info");
+}
+
+/**
+ * Host: the answer the player gave for the current question (index of the
+ * matching survey answer, or null for no match). In the second turn, repeating
+ * the first turn's answer doesn't count: they're asked to answer again.
+ */
+export function bonusAnswer(game: SurveyGame, index: number | null) {
+  const b = requireBonus(game, "turn");
+  const q = game.bonusQuestions[b.current];
+  if (index !== null && (!Number.isInteger(index) || index < 0 || index >= q.answers.length)) throw new GameError("Unknown answer");
+  if (index !== null && b.turn === 1 && b.results[0][b.current].answer === index) {
+    strikeFx(game, 1);
+    event(game, "Already said! Try another answer.", "bad");
+    return;
+  }
+  b.results[b.turn][b.current] = { answer: index, entered: true, revealed: false };
+  const next = nextOpen(b.results[b.turn], b.current);
+  if (next === -1) endBonusTurn(game, b);
+  else b.current = next;
+}
+
+/** Host: the player passed; come back to this question after the others. */
+export function bonusPass(game: SurveyGame) {
+  const b = requireBonus(game, "turn");
+  const next = nextOpen(b.results[b.turn], b.current);
+  if (next === -1 || next === b.current) throw new GameError("This is the only question left");
+  b.current = next;
+}
+
+/** Host: end the turn now (anything unanswered scores nothing). */
+export function bonusEndTurn(game: SurveyGame) {
+  endBonusTurn(game, requireBonus(game, "turn"));
+}
+
+/** The clock ran out: the turn ends. Returns true if anything changed. */
+export function expireBonusTimer(game: SurveyGame, endsAt: number): boolean {
+  const b = game.bonus;
+  if (game.phase !== "bonus" || !b || b.stage !== "turn" || b.timer?.endsAt !== endsAt) return false;
+  endBonusTurn(game, b);
+  event(game, "⏰ Time's up! Let's see the answers.", "info");
+  return true;
+}
+
+const bonusPoints = (game: SurveyGame, results: BonusResult[], onlyRevealed: boolean) =>
+  results.reduce((sum, r, i) => {
+    if (r.answer === null || (onlyRevealed && !r.revealed)) return sum;
+    return sum + game.bonusQuestions[i].answers[r.answer].points;
+  }, 0);
+
+/** Host: flip the next answer of this turn. After the second turn's last one, the round is scored. */
+export function bonusReveal(game: SurveyGame) {
+  const b = requireBonus(game, "reveal");
+  const col = b.results[b.turn];
+  const i = col.findIndex((r) => !r.revealed);
+  if (i === -1) throw new GameError("All answers are showing");
+  col[i].revealed = true;
+  const r = col[i];
+  const a = r.answer === null ? null : game.bonusQuestions[i].answers[r.answer];
+  event(game, a ? `"${a.text}": ${a.points}!` : "No match: 0", a ? "good" : "bad");
+  if (b.turn === 1 && col.every((x) => x.revealed)) scoreBonus(game, b);
+}
+
+function scoreBonus(game: SurveyGame, b: Bonus) {
+  const total = bonusPoints(game, b.results[0], false) + bonusPoints(game, b.results[1], false);
+  b.won = total >= BONUS_TARGET;
+  b.banked = b.won ? total * 2 : total;
+  if (b.banked) addScore(game, b.contestantId, b.banked);
+  b.stage = "done";
+  game.bonusDone = true;
+  save(game, "bonus done", "UPDATE games SET survey_bonus_done = true WHERE id = $1", [game.id]);
+  const name = contestantName(game, b.contestantId);
+  event(
+    game,
+    b.won
+      ? `🏆 ${total} points! ${name} hit ${BONUS_TARGET} and doubles it: +${fmt(b.banked)}`
+      : `${total} points: so close! ${name} banks ${fmt(b.banked)}.`,
+    b.won ? "good" : "info",
+  );
+}
+
+/** Host: first turn revealed; the second player gets ready (the first turn's answers are covered). */
+export function bonusNextPlayer(game: SurveyGame) {
+  const b = requireBonus(game, "reveal");
+  if (b.turn !== 0 || b.results[0].some((r) => !r.revealed)) throw new GameError("Reveal all of the first turn's answers first");
+  b.turn = 1;
+  b.stage = "between";
+  b.current = 0;
+  const name = game.players.get(b.playerIds[1])?.name ?? "?";
+  event(game, `${name}'s turn next. No peeking at the first answers!`, "info");
+}
+
 // ---------------------------------------------------------------- views
 
 export type SurveyRole = "host" | "player" | "screen";
@@ -860,6 +1101,11 @@ export function surveyView(game: SurveyGame, role: SurveyRole, viewerId?: string
       return { id, name: p.name, connected: p.connected, teamId: p.teamId };
     }),
     contestants: contestants(game),
+    bonusTarget: BONUS_TARGET,
+    /** Why the bonus round can't start now (null when it can). */
+    bonusBlocker: role === "host" ? bonusBlocker(game) : null,
+    hasBonus: game.bonusQuestions.length === BONUS_QUESTIONS_COUNT && !game.bonusDone,
+    bonus: game.bonus ? bonusView(game, game.bonus, role) : null,
     round: r
       ? {
           index: r.index,
@@ -899,3 +1145,43 @@ export function surveyView(game: SurveyGame, role: SurveyRole, viewerId?: string
   };
 }
 export type SurveyView = ReturnType<typeof surveyView>;
+
+function bonusView(game: SurveyGame, b: Bonus, role: SurveyRole) {
+  const host = role === "host";
+  // While the second player answers (and gets ready), the first turn's answers are covered.
+  const coverFirst = !host && b.turn === 1 && (b.stage === "between" || b.stage === "turn");
+  const showQ = role !== "player" || !game.options.hideQuestions || b.stage === "reveal" || b.stage === "done";
+  const columns = b.results.map((col, t) =>
+    col.map((r, i) => {
+      const visible = host || (r.revealed && !(t === 0 && coverFirst));
+      const a = r.answer === null ? null : game.bonusQuestions[i].answers[r.answer];
+      return {
+        entered: r.entered,
+        revealed: r.revealed && !(t === 0 && coverFirst),
+        ...(visible && r.entered ? { matched: !!a, text: a?.text ?? null, points: a?.points ?? 0 } : {}),
+      };
+    }),
+  );
+  const total = columns.flat().reduce((s, c) => s + ((c.revealed || host) && "points" in c ? (c.points ?? 0) : 0), 0);
+  return {
+    stage: b.stage,
+    contestantId: b.contestantId,
+    playerIds: b.playerIds,
+    playerNames: b.playerIds.map((id) => game.players.get(id)?.name ?? "?"),
+    candidates: bonusCandidates(game, b.contestantId),
+    turn: b.turn,
+    current: b.current,
+    seconds: BONUS_SECONDS,
+    questions: game.bonusQuestions.map((q) => ({
+      question: showQ ? q.question : null,
+      ...(host ? { answers: q.answers } : {}),
+    })),
+    columns,
+    total,
+    timer: b.timer
+      ? { remainingMs: Math.max(0, b.timer.endsAt - Date.now()), durationMs: b.timer.durationMs, expired: b.timer.expired }
+      : null,
+    won: b.won,
+    banked: b.banked,
+  };
+}

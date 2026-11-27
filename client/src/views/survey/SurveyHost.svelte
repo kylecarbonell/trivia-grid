@@ -5,6 +5,7 @@
   import MusicToggle from "../../components/MusicToggle.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import AnswerBoard from "../../components/survey/AnswerBoard.svelte";
+  import BonusBoard from "../../components/survey/BonusBoard.svelte";
   import StrikeMarks from "../../components/survey/StrikeMarks.svelte";
   import SurveySettings from "../../components/survey/SurveySettings.svelte";
   import { createJoinLink } from "../../lib/joinLink.svelte";
@@ -159,9 +160,88 @@
             </div>
             <button class="start-btn" disabled={view.players.length === 0} onclick={startGame}>▶ Start game</button>
           </div>
+        {:else if view.phase === "bonus" && view.bonus}
+          {@const b = view.bonus}
+          {@const bq = b.questions[b.current]}
+          <div class="q-head">
+            <span class="bonus">⚡ Bonus round</span>
+            <span class="muted">Playing for <strong>{nameOf(b.contestantId)}</strong> · {view.bonusTarget} points doubles it</span>
+          </div>
+          {#if view.event}<p class="event {view.event.tone}">{view.event.text}</p>{/if}
+
+          {#if b.stage === "setup"}
+            <section class="panel bonus-setup">
+              <p>Five quick questions, answered twice: once by each player (or the same player twice). The second answers can't repeat the first. {view.bonusTarget}+ points in total doubles them.</p>
+              <label class="row-label">
+                <span>Playing for</span>
+                <select value={b.contestantId} onchange={(e) => act("survey:bonus-setup", { contestantId: e.currentTarget.value })}>
+                  {#each view.contestants as c (c.id)}<option value={c.id}>{c.name} ({points(c.score)})</option>{/each}
+                </select>
+              </label>
+              {#each [0, 1] as t (t)}
+                <label class="row-label">
+                  <span>{t === 0 ? "First" : "Second"} turn ({b.seconds[t]}s)</span>
+                  <select
+                    value={b.playerIds[t]}
+                    onchange={(e) => {
+                      const ids: [string, string] = [...b.playerIds];
+                      ids[t] = e.currentTarget.value;
+                      act("survey:bonus-setup", { playerIds: ids });
+                    }}
+                  >
+                    {#each b.candidates as id (id)}<option value={id}>{playerName(id)}</option>{/each}
+                  </select>
+                </label>
+              {/each}
+              <p class="muted small">Send the second player out of the room (or have them cover their ears) during the first turn.</p>
+              <button class="start-btn" onclick={() => act("survey:bonus-turn")}>▶ Start {b.playerNames[0]}'s turn</button>
+            </section>
+          {:else if b.stage === "turn"}
+            <p class="stage"><strong>{b.playerNames[b.turn]}</strong>: question {b.current + 1} of {b.questions.length}</p>
+            <p class="question">{bq.question}</p>
+            {#if b.timer}<ClueTimerBar timer={b.timer} />{/if}
+            <div class="bonus-answers">
+              {#each bq.answers ?? [] as a, i (i)}
+                {@const dup = b.turn === 1 && b.columns[0][b.current].matched && b.columns[0][b.current].text === a.text}
+                <button class:dup onclick={() => act("survey:bonus-answer", { index: i })} title={dup ? "The first player said this: they'll be asked again" : ""}>
+                  {a.text} <em>{a.points}</em>{#if dup} <small>(said already)</small>{/if}
+                </button>
+              {/each}
+            </div>
+            <div class="controls">
+              <button class="bad" onclick={() => act("survey:bonus-answer", { index: null })}>✕ No match</button>
+              <button onclick={() => act("survey:bonus-pass")}>Pass (come back)</button>
+              <button class="ghost" onclick={() => confirm("End this turn? Unanswered questions score nothing.") && act("survey:bonus-end-turn")}>End turn</button>
+            </div>
+          {:else if b.stage === "between"}
+            <section class="panel center">
+              <p>First turn: <strong>{b.columns[0].reduce((s, c) => s + (c.points ?? 0), 0)}</strong> points. The big screen now covers those answers.</p>
+              <p>Bring in <strong>{b.playerNames[1]}</strong>. Their answers can't repeat the first turn's.</p>
+              <button class="start-btn" onclick={() => act("survey:bonus-turn")}>▶ Start {b.playerNames[1]}'s turn</button>
+            </section>
+          {:else if b.stage === "reveal"}
+            {@const left = b.columns[b.turn].filter((c) => !c.revealed).length}
+            <div class="controls">
+              {#if left}
+                <button class="primary" onclick={() => act("survey:bonus-reveal")}>Reveal next answer ({left} left)</button>
+              {:else if b.turn === 0}
+                <button class="primary" onclick={() => act("survey:bonus-next-player")}>{b.playerNames[1]}'s turn ▶</button>
+              {/if}
+            </div>
+          {:else}
+            <section class="panel center">
+              <h2>{b.won ? `🏆 ${nameOf(b.contestantId)} did it!` : "So close!"}</h2>
+              <p>{b.total} points{b.won ? ", doubled" : ""}: <strong>+{points(b.banked)}</strong></p>
+              <button class="primary" onclick={() => act("survey:next")}>Show final standings</button>
+            </section>
+          {/if}
+          <BonusBoard bonus={b} target={view.bonusTarget} />
         {:else if view.phase === "done"}
           <div class="panel center">
             <h2>That's the game!</h2>
+            {#if view.hasBonus}
+              <button class="start-btn" disabled={!!view.bonusBlocker} onclick={() => act("survey:bonus-start")}>⚡ Play the bonus round</button>
+            {/if}
             <ol class="final">
               {#each standings as c, i (c.id)}
                 <li><span>{i === 0 && c.score > 0 ? "👑" : i + 1}. {c.name}</span><strong>{points(c.score)}</strong></li>
@@ -208,6 +288,9 @@
           <div class="controls">
             {#if r.stage === "over"}
               <button onclick={() => act("survey:reveal-rest")} disabled={r.answers.every((a) => a.revealed)}>Show the rest</button>
+              {#if lastQuestion && view.hasBonus}
+                <button class="start-btn" onclick={() => act("survey:bonus-start")}>⚡ Bonus round</button>
+              {/if}
               <button class="primary" onclick={() => act("survey:next")}>{lastQuestion ? "Show final standings" : "Next question ▶"}</button>
             {:else}
               <button class="bad strike" disabled={!canJudge} onclick={() => act("survey:strike")}>✕ {r.stage === "faceoff" ? "Not on the board" : r.stage === "steal" ? "Steal fails" : "Strike"}</button>
@@ -542,6 +625,45 @@
   }
   .warn-text {
     color: var(--accent);
+  }
+  .bonus-setup {
+    display: grid;
+    gap: 0.7rem;
+    border-color: var(--accent);
+  }
+  .bonus-setup .start-btn {
+    justify-self: center;
+  }
+  .row-label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--text);
+  }
+  .row-label select {
+    width: auto;
+    min-width: 12rem;
+  }
+  .bonus-answers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.5rem;
+  }
+  .bonus-answers button {
+    padding: 0.8rem;
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+  .bonus-answers em {
+    font-style: normal;
+    color: var(--mint);
+    margin-left: 0.3rem;
+  }
+  .bonus-answers button.dup {
+    opacity: 0.6;
+    border: 1px dashed var(--danger);
   }
   .small {
     margin: 0;

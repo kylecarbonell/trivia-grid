@@ -49,13 +49,47 @@ export type SurveyOptions = {
   rampUp: boolean;
 };
 
+export type BonusCell = {
+  entered: boolean;
+  revealed: boolean;
+  /** Present when this viewer may see it: the host always, others once it's revealed. */
+  matched?: boolean;
+  text?: string | null;
+  points?: number;
+};
+
+export type SurveyBonus = {
+  stage: "setup" | "turn" | "reveal" | "between" | "done";
+  contestantId: string;
+  playerIds: [string, string];
+  playerNames: string[];
+  /** Players the host can pick for the turns. */
+  candidates: string[];
+  turn: 0 | 1;
+  current: number;
+  seconds: readonly [number, number];
+  questions: { question: string | null; answers?: { text: string; points: number }[] }[];
+  /** [first turn, second turn], one cell per question. */
+  columns: BonusCell[][];
+  total: number;
+  timer: { remainingMs: number; durationMs: number; expired: boolean } | null;
+  won: boolean;
+  banked: number;
+};
+
 export type SurveyView = {
   code: string;
   role: "host" | "player" | "screen";
   mode: "single" | "teams";
-  phase: "lobby" | "playing" | "done";
+  phase: "lobby" | "playing" | "bonus" | "done";
   setTitle: string;
   options: SurveyOptions;
+  bonusTarget: number;
+  /** Host only: why the bonus round can't start now, or null. */
+  bonusBlocker: string | null;
+  /** The set has a bonus round that hasn't been played yet. */
+  hasBonus: boolean;
+  bonus: SurveyBonus | null;
   maxStrikes: number;
   questionCount: number;
   nextIndex: number;

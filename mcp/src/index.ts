@@ -375,10 +375,16 @@ const surveyQuestion = z.object({
 const surveySetShape = {
   title: z.string().min(1).max(100).describe("Survey set title naming the theme."),
   questions: z.array(surveyQuestion).min(1).max(30).describe("Questions in play order, one per round. 5 to 8 is typical."),
+  bonus: z
+    .array(surveyQuestion)
+    .length(5)
+    .optional()
+    .describe("Bonus round: exactly 5 extra quick questions, played after the last question. Include them unless the user says not to; leave out for no bonus round."),
 };
 
-type SurveySetSummary = { id: number; title: string; questions: number };
-type SurveySet = { id: number; title: string; questions: { id: number; question: string; answers: { text: string; points: number }[] }[] };
+type SurveySetSummary = { id: number; title: string; questions: number; bonus: number };
+type SurveyQ = { id: number; question: string; answers: { text: string; points: number }[] };
+type SurveySet = { id: number; title: string; questions: SurveyQ[]; bonus: SurveyQ[] };
 
 const SURVEY_GUIDE = `How to write good Top Answers survey questions (a survey board game: players try to guess the most popular answers to "we asked 100 people" questions; the host taps the answer they say):
 - Write questions as open prompts that ordinary people answer quickly and differently: "Name something…", "Tell me a…", "What's the first thing you…". Not trivia: there's no single right answer.
@@ -386,12 +392,13 @@ const SURVEY_GUIDE = `How to write good Top Answers survey questions (a survey b
 - Make the numbers realistic: a clear favourite (25-40), a few middling answers, and a couple of small ones (2-8). Avoid ties.
 - Keep answers short (1 to 3 words) and in the form people would say them, so the host can match what players call out. Don't list two answers that mean the same thing.
 - Match the user's theme and audience. Keep family-friendly sets family-friendly; light, playful humour is good.
-- Default to 6 questions unless the user asks for a different number. Don't repeat a question within a set.`;
+- Default to 6 questions unless the user asks for a different number. Don't repeat a question within a set.
+- Also write a bonus round (the "bonus" field): exactly 5 extra questions, different from the main ones. Two players race through them against a 20-25 second clock and need 200 points combined, so make them quick and very common ("Name a breakfast food"), with a strong #1 answer and 4 to 6 answers each.`;
 
 const surveyEditorUrl = (id: number) => `${BASE_URL}/survey/sets/${id}`;
 
 function summarizeSurvey(set: z.infer<z.ZodObject<typeof surveySetShape>>): string {
-  return `"${set.title}": ${set.questions.length} questions`;
+  return `"${set.title}": ${set.questions.length} questions${set.bonus?.length ? " + a 5-question bonus round" : ", no bonus round"}`;
 }
 
 server.registerTool(
@@ -406,7 +413,7 @@ server.registerTool(
     try {
       const sets = await api<SurveySetSummary[]>("GET", "/survey-sets");
       if (sets.length === 0) return text("No survey sets yet.");
-      return text(sets.map((s) => `#${s.id} ${s.title} (${s.questions} questions)`).join("\n"));
+      return text(sets.map((s) => `#${s.id} ${s.title} (${s.questions} questions${s.bonus ? " + bonus round" : ""})`).join("\n"));
     } catch (err) {
       return toolError(err);
     }
@@ -424,7 +431,8 @@ server.registerTool(
   async ({ set_id }) => {
     try {
       const set = await api<SurveySet>("GET", `/survey-sets/${set_id}`);
-      const clean = { title: set.title, questions: set.questions.map(({ question, answers }) => ({ question, answers })) };
+      const strip = ({ question, answers }: SurveyQ) => ({ question, answers });
+      const clean = { title: set.title, questions: set.questions.map(strip), bonus: set.bonus.map(strip) };
       return text(`Survey set #${set.id} (edit in browser: ${surveyEditorUrl(set.id)})\n${JSON.stringify(clean, null, 2)}`);
     } catch (err) {
       return toolError(err);
@@ -455,7 +463,7 @@ server.registerTool(
   "update_survey_set",
   {
     title: "Update survey set",
-    description: `Replace an existing Top Answers survey set's title and ALL of its questions with what you send. To change only some questions, call get_survey_set first and send the full set back with your edits. Games already running keep the questions they started with.\n\n${SURVEY_GUIDE}`,
+    description: `Replace an existing Top Answers survey set's title, ALL of its questions and its bonus round with what you send (leaving out "bonus" removes the bonus round). To change only some questions, call get_survey_set first and send the full set back with your edits. Games already running keep the questions they started with.\n\n${SURVEY_GUIDE}`,
     inputSchema: { set_id: z.number().int().positive().describe("Survey set id from list_survey_sets."), ...surveySetShape },
     annotations: { destructiveHint: true, idempotentHint: true },
   },
