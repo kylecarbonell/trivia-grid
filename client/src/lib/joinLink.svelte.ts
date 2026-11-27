@@ -6,11 +6,12 @@ import { onMount } from "svelte";
  * public address (tunnel or PUBLIC_URL) so it works from any network, and
  * re-checks it because a tunnel's address changes when it restarts.
  * Call from a component's <script> (it uses onMount and $effect).
+ * `playPath` is the players' page: "/play" for Trivia Grid, "/spin/play" for Spin & Solve.
  */
-export function createJoinLink(getCode: () => string, qrColors = { dark: "#0d1024", light: "#ffffff" }) {
+export function createJoinLink(getCode: () => string, playPath = "/play", qrColors = { dark: "#0d1024", light: "#ffffff" }) {
   let publicOrigin = $state<string | null>(null);
   let qrSvg = $state("");
-  const url = $derived(`${publicOrigin ?? location.origin}/play/${getCode()}`);
+  const url = $derived(`${publicOrigin ?? location.origin}${playPath}/${getCode()}`);
   const isLocalOnly = $derived(!publicOrigin && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname));
 
   async function refresh() {

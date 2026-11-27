@@ -16,32 +16,41 @@
 
   let joinCode = $state("");
   let joinName = $state("");
+  let joinError = $state("");
+
+  // Which game to host: the trivia board game or Spin & Solve (puzzle wheel).
+  let game = $state<"trivia" | "spin">("trivia");
+  let sets = $state<{ id: number; title: string; puzzles: number }[]>([]);
+  let setId = $state<number | null>(null);
 
   onMount(async () => {
     try {
-      const res = await fetch("/api/boards");
-      if (!res.ok) throw new Error();
-      boards = await res.json();
+      const [b, p] = await Promise.all([fetch("/api/boards"), fetch("/api/puzzle-sets")]);
+      if (!b.ok || !p.ok) throw new Error();
+      boards = await b.json();
       boardId = boards[0]?.id ?? null;
+      sets = await p.json();
+      setId = sets[0]?.id ?? null;
     } catch {
       hostError = "Couldn't load boards. Is the server (and database) running?";
     }
   });
 
   async function hostGame() {
-    if (boardId === null) return;
+    if (game === "trivia" ? boardId === null : setId === null) return;
     creating = true;
     hostError = "";
     try {
-      const res = await fetch("/api/games", {
+      const spin = game === "spin";
+      const res = await fetch(spin ? "/api/spin/games" : "/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boardId, mode, teamCount, theme }),
+        body: JSON.stringify(spin ? { setId, theme } : { boardId, mode, teamCount, theme }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't create game");
-      localStorage.setItem(`host:${body.code}`, body.hostKey);
-      navigate(`/host/${body.code}`);
+      localStorage.setItem(`${spin ? "spin-host" : "host"}:${body.code}`, body.hostKey);
+      navigate(`${spin ? "/spin/host" : "/host"}/${body.code}`);
     } catch (err) {
       hostError = err instanceof Error ? err.message : "Couldn't create game";
     } finally {
@@ -49,12 +58,30 @@
     }
   }
 
-  function joinGame(e: SubmitEvent) {
+  /** Send the player to the right game for that code (trivia or Spin & Solve). */
+  async function joinGame(e: SubmitEvent) {
     e.preventDefault();
+    joinError = "";
     const code = joinCode.trim().toUpperCase();
     if (!/^[A-Z]{4}$/.test(code)) return;
-    if (joinName.trim()) sessionStorage.setItem(`name:${code}`, joinName.trim());
-    navigate(`/play/${code}`);
+    let kind = "trivia";
+    try {
+      const res = await fetch(`/api/games/${code}/kind`);
+      if (res.status === 404) {
+        joinError = "No game with that code.";
+        return;
+      }
+      if (res.ok) kind = (await res.json()).kind;
+    } catch {
+      /* fall back to trivia; its page reports a bad code */
+    }
+    if (kind === "spin") {
+      if (joinName.trim()) localStorage.setItem(`spin-name:${code}`, joinName.trim());
+      navigate(`/spin/play/${code}`);
+    } else {
+      if (joinName.trim()) sessionStorage.setItem(`name:${code}`, joinName.trim());
+      navigate(`/play/${code}`);
+    }
   }
 </script>
 
@@ -63,13 +90,28 @@
 <main class="page home">
   <header>
     <h1>Trivia <span>Grid</span></h1>
-    <p class="muted">Pick a tile. Flip a clue. Buzz first.</p>
+    <p class="muted">Pick a tile. Flip a clue. Buzz first. Or spin the wheel and solve the puzzle.</p>
   </header>
 
   <div class="cards">
     <section class="panel">
       <h2>Host a game</h2>
-      <p class="muted">You control the board from this device. Players join on theirs.</p>
+      <p class="muted">You control the game from this device. Players join on theirs.</p>
+      <div class="segmented" role="radiogroup" aria-label="Game">
+        <button role="radio" aria-checked={game === "trivia"} class:on={game === "trivia"} onclick={() => (game = "trivia")}>🔲 Trivia Grid</button>
+        <button role="radio" aria-checked={game === "spin"} class:on={game === "spin"} onclick={() => (game = "spin")}>🎡 Spin &amp; Solve</button>
+      </div>
+      {#if game === "spin"}
+        <p class="muted small">Spin the wheel, call letters, buy vowels and solve hidden phrases. Players take turns on their phones.</p>
+        <label>
+          Puzzle set
+          <select bind:value={setId} disabled={sets.length === 0}>
+            {#each sets as ps (ps.id)}
+              <option value={ps.id}>{ps.title} · {ps.puzzles} puzzles</option>
+            {/each}
+          </select>
+        </label>
+      {:else}
       <label>
         Board
         <select bind:value={boardId} disabled={boards.length === 0}>
@@ -98,6 +140,7 @@
         </label>
       {/if}
       <p class="muted small">You can change this in the host panel until the first clue.</p>
+      {/if}
       <fieldset class="themes">
         <legend>Theme</legend>
         <div class="theme-grid" role="radiogroup" aria-label="Theme">
@@ -113,11 +156,15 @@
           {/each}
         </div>
       </fieldset>
-      <button class="primary" onclick={hostGame} disabled={boardId === null || creating}>
+      <button class="primary" onclick={hostGame} disabled={(game === "trivia" ? boardId === null : setId === null) || creating}>
         {creating ? "Creating…" : "Start hosting"}
       </button>
       {#if hostError}<p class="error">{hostError}</p>{/if}
-      <button class="ghost" onclick={() => navigate("/boards")}>Create or edit boards</button>
+      {#if game === "spin"}
+        <button class="ghost" onclick={() => navigate("/spin/sets")}>Create or edit puzzles</button>
+      {:else}
+        <button class="ghost" onclick={() => navigate("/boards")}>Create or edit boards</button>
+      {/if}
     </section>
 
     <form class="panel" onsubmit={joinGame}>
@@ -140,6 +187,7 @@
         <input bind:value={joinName} maxlength="24" placeholder="Name" required />
       </label>
       <button class="good" type="submit">Join</button>
+      {#if joinError}<p class="error">{joinError}</p>{/if}
     </form>
   </div>
 </main>
@@ -209,6 +257,24 @@
   }
   .opt small {
     color: var(--muted);
+  }
+  .segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .segmented button {
+    padding: 0.55rem;
+    background: transparent;
+    color: var(--muted);
+  }
+  .segmented button.on {
+    background: var(--surface-2);
+    color: var(--text);
   }
   .themes {
     border: none;

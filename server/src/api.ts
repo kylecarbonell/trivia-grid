@@ -3,6 +3,8 @@ import { z } from "zod";
 import { boardInput, createBoard, deleteBoard, listBoards, loadBoard, updateBoard } from "./boards.js";
 import { pool } from "./db.js";
 import { createGame, GameError, MAX_TEAMS } from "./game.js";
+import { createPuzzleSet, deletePuzzleSet, listPuzzleSets, loadPuzzleSet, puzzleSetInput, updatePuzzleSet } from "./puzzles.js";
+import { createSpinGame } from "./spin.js";
 export const api = Router();
 
 // Express 5 forwards rejected promises to the error handler, so handlers can be async.
@@ -77,6 +79,69 @@ api.delete("/boards/:id", async (req, res) => {
   if (!(await deleteBoard(id.data))) return void res.status(404).json({ error: "Board not found" });
   res.status(204).end();
 });
+
+// ---------------------------------------------------------------- Spin & Solve
+
+api.get("/puzzle-sets", async (_req, res) => {
+  res.json(await listPuzzleSets());
+});
+
+api.get("/puzzle-sets/:id", async (req, res) => {
+  const id = boardId.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: "Invalid id" });
+  const set = await loadPuzzleSet(id.data);
+  if (!set) return void res.status(404).json({ error: "Puzzle set not found" });
+  res.json(set);
+});
+
+api.post("/puzzle-sets", async (req, res) => {
+  const parsed = puzzleSetInput.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: firstIssue(parsed.error), details: parsed.error.flatten() });
+  res.status(201).json({ id: await createPuzzleSet(parsed.data) });
+});
+
+api.put("/puzzle-sets/:id", async (req, res) => {
+  const id = boardId.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: "Invalid id" });
+  const parsed = puzzleSetInput.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: firstIssue(parsed.error), details: parsed.error.flatten() });
+  if (!(await updatePuzzleSet(id.data, parsed.data))) return void res.status(404).json({ error: "Puzzle set not found" });
+  res.json({ id: id.data });
+});
+
+api.delete("/puzzle-sets/:id", async (req, res) => {
+  const id = boardId.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: "Invalid id" });
+  if (!(await deletePuzzleSet(id.data))) return void res.status(404).json({ error: "Puzzle set not found" });
+  res.status(204).end();
+});
+
+api.post("/spin/games", async (req, res) => {
+  const parsed = z
+    .object({ setId: z.number().int().positive(), theme: z.string().max(40).default("classic") })
+    .safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "setId is required" });
+  res.status(201).json(await createSpinGame(parsed.data.setId, parsed.data.theme));
+});
+
+/** Which game a code belongs to, so the Join form can send players to the right page. */
+api.get("/games/:code/kind", async (req, res) => {
+  const code = String(req.params.code).toUpperCase();
+  if (!/^[A-Z]{4}$/.test(code)) return void res.status(400).json({ error: "Invalid code" });
+  const { rows } = await pool.query<{ kind: string }>("SELECT kind FROM games WHERE code = $1", [code]);
+  if (!rows[0]) return void res.status(404).json({ error: "No game with that code" });
+  res.json({ kind: rows[0].kind });
+});
+
+/** The first validation message, in words a person can act on. */
+function firstIssue(err: z.ZodError): string {
+  const issue = err.issues[0];
+  if (!issue) return "Invalid input";
+  const where = issue.path.length >= 2 && issue.path[0] === "puzzles" ? `Puzzle ${Number(issue.path[1]) + 1}: ` : "";
+  return where + issue.message;
+}
+
+// ---------------------------------------------------------------- trivia games
 
 api.post("/games", async (req, res) => {
   const parsed = z

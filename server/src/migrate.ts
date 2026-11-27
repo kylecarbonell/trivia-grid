@@ -35,8 +35,54 @@ const MIGRATIONS = [
 
   // Seconds buzzers stay locked after a clue opens, so the host can read it.
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS buzz_delay_seconds INT NOT NULL DEFAULT 3",
+
+  // Spin & Solve: puzzle sets, and games of a second kind sharing the code space.
+  `CREATE TABLE IF NOT EXISTS puzzle_sets (
+     id          SERIAL PRIMARY KEY,
+     title       TEXT NOT NULL,
+     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+   )`,
+  `CREATE TABLE IF NOT EXISTS puzzles (
+     id        SERIAL PRIMARY KEY,
+     set_id    INT NOT NULL REFERENCES puzzle_sets(id) ON DELETE CASCADE,
+     category  TEXT NOT NULL,
+     phrase    TEXT NOT NULL,
+     position  INT NOT NULL
+   )`,
+  "CREATE INDEX IF NOT EXISTS puzzles_set_idx ON puzzles(set_id, position)",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'trivia'",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS puzzle_set_id INT REFERENCES puzzle_sets(id)",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS spin_round INT NOT NULL DEFAULT 0",
+  "ALTER TABLE games ALTER COLUMN board_id DROP NOT NULL",
+];
+
+// A starter puzzle set so Spin & Solve is playable on first boot.
+const STARTER_PUZZLES: [string, string][] = [
+  ["Phrase", "BETTER LATE THAN NEVER"],
+  ["Food & Drink", "PEANUT BUTTER AND JELLY"],
+  ["Fun & Games", "HIDE AND SEEK"],
+  ["Thing", "ROLLER COASTER"],
+  ["Event", "SURPRISE BIRTHDAY PARTY"],
+  ["Around the House", "KITCHEN SINK"],
+  ["Place", "NATIONAL PARK"],
+  ["Phrase", "PIECE OF CAKE"],
 ];
 
 export async function migrate() {
   for (const sql of MIGRATIONS) await pool.query(sql);
+
+  const { rows } = await pool.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM puzzle_sets");
+  if (rows[0].n === 0) {
+    const set = await pool.query<{ id: number }>(
+      "INSERT INTO puzzle_sets (title) VALUES ('Starter Puzzles') RETURNING id",
+    );
+    for (const [i, [category, phrase]] of STARTER_PUZZLES.entries()) {
+      await pool.query("INSERT INTO puzzles (set_id, category, phrase, position) VALUES ($1, $2, $3, $4)", [
+        set.rows[0].id,
+        category,
+        phrase,
+        i,
+      ]);
+    }
+  }
 }

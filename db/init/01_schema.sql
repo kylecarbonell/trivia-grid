@@ -32,7 +32,10 @@ CREATE INDEX clues_category_idx ON clues(category_id, position);
 CREATE TABLE games (
   id             SERIAL PRIMARY KEY,
   code           TEXT NOT NULL UNIQUE,
-  board_id       INT NOT NULL REFERENCES boards(id),
+  -- 'trivia' games use board_id; 'spin' (Spin & Solve) games use puzzle_set_id.
+  -- Both kinds share the code space. (puzzle_sets and the Spin & Solve columns
+  -- are added by the server's startup migrations, see server/src/migrate.ts.)
+  board_id       INT REFERENCES boards(id),
   host_key_hash  TEXT NOT NULL,
   -- 'single' (everyone for themselves) or 'teams' (shared buzzer and score)
   mode           TEXT NOT NULL DEFAULT 'single',

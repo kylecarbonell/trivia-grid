@@ -8,6 +8,7 @@ import { api } from "./api.js";
 import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { registerRealtime } from "./realtime.js";
+import { registerSpinRealtime } from "./spinRealtime.js";
 
 await migrate();
 
@@ -33,6 +34,7 @@ if (existsSync(clientDir)) {
 const server = createServer(app);
 const io = new Server(server);
 registerRealtime(io);
+registerSpinRealtime(io);
 
 server.listen(port, () => {
   console.log(`Trivia Grid listening on http://localhost:${port}`);

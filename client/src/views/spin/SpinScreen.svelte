@@ -1,0 +1,443 @@
+<script lang="ts">
+  import { flip } from "svelte/animate";
+  import { onMount } from "svelte";
+  import MusicToggle from "../../components/MusicToggle.svelte";
+  import ThemeScope from "../../components/ThemeScope.svelte";
+  import PuzzleBoard from "../../components/spin/PuzzleBoard.svelte";
+  import Wheel from "../../components/spin/Wheel.svelte";
+  import { createJoinLink } from "../../lib/joinLink.svelte";
+  import { connectSpin, money, type SpinView } from "../../lib/spin";
+
+  /** Spin & Solve big screen: the puzzle, the wheel, whose turn it is, scores. View-only. */
+  let { code }: { code: string } = $props();
+
+  let view = $state<SpinView | null>(null);
+  let error = $state("");
+  let connected = $state(false);
+  const join = createJoinLink(() => code, "/spin/play");
+
+  onMount(() => {
+    const conn = connectSpin({
+      onConnect: async (call) => {
+        connected = true;
+        const res = await call("spin:screen:join", { code });
+        error = res.ok ? "" : res.error;
+      },
+      onState: (v) => (view = v),
+      onDisconnect: () => (connected = false),
+    });
+    return () => conn.close();
+  });
+
+  const r = $derived(view?.round ?? null);
+  const nameOf = (id: string | null | undefined) => view?.players.find((p) => p.id === id)?.name ?? "?";
+  const standings = $derived([...(view?.players ?? [])].sort((a, b) => b.total - a.total));
+
+  // Wrong-letter / bust / skip: shake the board briefly (only for events that
+  // happen while this screen is open).
+  let seenEvent: number | null = null;
+  let shake = $state(false);
+  let banner = $state<{ text: string; tone: string; key: number } | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const e = view?.event;
+    if (!view) return;
+    if (seenEvent === null) {
+      seenEvent = e?.seq ?? 0;
+      return;
+    }
+    if (e && e.seq > seenEvent) {
+      seenEvent = e.seq;
+      banner = { text: e.text, tone: e.tone, key: e.seq };
+      shake = e.tone === "bad";
+      clearTimeout(timer);
+      timer = setTimeout(() => (shake = false), 650);
+    }
+  });
+  onMount(() => () => clearTimeout(timer));
+</script>
+
+<ThemeScope theme={view?.theme} />
+
+{#if error}
+  <main class="screen center-msg"><p class="error">{error}</p></main>
+{:else if !view}
+  <main class="screen center-msg"><p class="muted">Connecting to game {code}…</p></main>
+{:else}
+  <main class="screen" class:lobby={view.phase === "lobby"}>
+    {#if !connected}<p class="reconnect error">Reconnecting…</p>{/if}
+
+    {#if view.phase === "lobby"}
+      <section class="welcome">
+        <p class="kicker">Spin &amp; Solve</p>
+        <h1>{view.setTitle}</h1>
+        <div class="join-big">
+          {#if join.qrSvg}<div class="qr-big">{@html join.qrSvg}</div>{/if}
+          <div class="how">
+            <p class="muted">Scan to join, or go to</p>
+            <p class="url">{join.url}</p>
+            <p class="muted">Game code</p>
+            <p class="code big-code">{code}</p>
+          </div>
+        </div>
+        <p class="names">{view.players.map((p) => p.name).join(" · ")}</p>
+        <p class="muted">
+          {view.players.length ? `${view.players.length} in. Waiting for the host to start…` : "Waiting for players…"}
+        </p>
+      </section>
+    {:else if view.phase === "done"}
+      <section class="final">
+        <h1>Final standings</h1>
+        <ol class="podium">
+          {#each standings as p, i (p.id)}
+            <li animate:flip={{ duration: 400 }} class:winner={i === 0 && p.total > 0}>
+              <span class="rank">{i === 0 && p.total > 0 ? "👑" : i + 1}</span>
+              <span class="pname">{p.name}</span>
+              <span class="ptotal">{money(p.total)}</span>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {:else}
+      <header>
+        <h1>{view.setTitle}</h1>
+        <span class="join-small">
+          {#if join.qrSvg}<span class="qr-small">{@html join.qrSvg}</span>{/if}
+          <span>Join: <span class="code">{code}</span></span>
+        </span>
+      </header>
+
+      <div class="stage">
+        <div class="board-area" class:shake>
+          {#if r}
+            <PuzzleBoard board={r.board} category={r.category} large />
+            {#if banner}
+              {#key banner.key}<p class="banner {banner.tone}">{banner.text}</p>{/key}
+            {/if}
+            {#if r.phase === "solved"}
+              <p class="solved">{r.winnerId ? `🎉 ${nameOf(r.winnerId)} solved it!` : "Here's the answer"}</p>
+            {/if}
+          {:else}
+            <p class="between">Get ready for puzzle {view.nextIndex + 1} of {view.puzzleCount}…</p>
+          {/if}
+        </div>
+
+        <div class="bottom">
+          <div class="wheel-box">
+            <Wheel wedges={view.wedges} spin={r?.spin ?? null} />
+          </div>
+          <div class="side">
+            {#if r && r.phase !== "solved"}
+              <p class="turn">
+                <span class="muted">Turn:</span> <strong>{nameOf(r.turnPlayerId)}</strong>
+                {#if r.phase === "guess"}<span class="value">· {money(r.value)}</span>{/if}
+              </p>
+            {/if}
+            <ul class="scores">
+              {#each view.players as p (p.id)}
+                <li class:turn={r?.turnPlayerId === p.id && r.phase !== "solved"} class:offline={!p.connected}>
+                  <span class="pname">{p.name}</span>
+                  <span class="pround">{money(p.round)}</span>
+                  <span class="ptotal">{money(p.total)}</span>
+                </li>
+              {/each}
+            </ul>
+            <p class="legend muted">This puzzle · Total</p>
+            {#if r}
+              <p class="called">
+                {#each "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("") as l (l)}
+                  <span class:used={r.called.includes(l)}>{l}</span>
+                {/each}
+              </p>
+            {/if}
+          </div>
+        </div>
+      </div>
+    {/if}
+  </main>
+  <MusicToggle theme={view.theme} />
+{/if}
+
+<style>
+  .screen {
+    min-height: 100vh;
+    padding: clamp(0.75rem, 1.6vw, 1.6rem);
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+  }
+  .center-msg {
+    place-content: center;
+    text-align: center;
+    font-size: 1.5rem;
+  }
+  .reconnect {
+    position: fixed;
+    top: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+  }
+  header h1 {
+    font-size: clamp(1.4rem, 2.6vw, 2.4rem);
+  }
+  .join-small {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: clamp(1rem, 1.5vw, 1.4rem);
+  }
+  .qr-small {
+    width: clamp(52px, 4.5vw, 80px);
+    padding: 4px;
+    background: #fff;
+    border-radius: 8px;
+  }
+  .qr-small :global(svg),
+  .qr-big :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .stage {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .board-area {
+    display: grid;
+    gap: 0.75rem;
+    justify-items: center;
+  }
+  .banner {
+    margin: 0;
+    padding: 0.45rem 1.4rem;
+    border-radius: 999px;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(1.2rem, 2.2vw, 2.1rem);
+    background: var(--surface-2);
+    animation: pop 350ms cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  .banner.good {
+    background: var(--mint);
+    color: var(--mint-ink);
+  }
+  .banner.bad {
+    background: var(--danger);
+    color: #fff;
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+  }
+  .solved {
+    margin: 0;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(1.6rem, 3vw, 3rem);
+    color: var(--mint);
+  }
+  .between {
+    margin: 4rem 0;
+    font-family: var(--display);
+    font-size: clamp(1.6rem, 3vw, 3rem);
+  }
+  .shake {
+    animation: shake 600ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  @keyframes shake {
+    10%, 90% { transform: translateX(-4px); }
+    20%, 80% { transform: translateX(8px); }
+    30%, 50%, 70% { transform: translateX(-16px); }
+    40%, 60% { transform: translateX(16px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shake {
+      animation: none;
+    }
+  }
+  .bottom {
+    display: grid;
+    grid-template-columns: minmax(200px, 36vh) minmax(0, 1fr);
+    gap: clamp(1rem, 3vw, 3rem);
+    align-items: center;
+    justify-content: center;
+  }
+  .wheel-box {
+    width: min(36vh, 100%);
+  }
+  .side {
+    display: grid;
+    gap: 0.6rem;
+    font-size: clamp(1rem, 1.6vw, 1.5rem);
+    max-width: 620px;
+  }
+  .side p {
+    margin: 0;
+  }
+  .turn {
+    font-family: var(--display);
+    font-size: 1.3em;
+  }
+  .turn strong {
+    color: var(--accent);
+  }
+  .value {
+    color: var(--mint);
+  }
+  .scores {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .scores li {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 1rem;
+    padding: 0.5rem 0.9rem;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 3px solid transparent;
+  }
+  .scores li.turn {
+    border-color: var(--accent);
+  }
+  .scores li.offline {
+    opacity: 0.55;
+  }
+  .pround {
+    color: var(--muted);
+    font-family: var(--display);
+  }
+  .ptotal {
+    color: var(--mint);
+    font-family: var(--display);
+    font-weight: 700;
+  }
+  .legend {
+    font-size: 0.7em;
+    text-align: right;
+  }
+  .called {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    font-family: var(--display);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .called span {
+    width: 1.5em;
+    text-align: center;
+  }
+  .called span.used {
+    opacity: 0.2;
+    text-decoration: line-through;
+  }
+
+  /* Lobby & final */
+  .welcome,
+  .final {
+    display: grid;
+    gap: clamp(1rem, 3vh, 2rem);
+    justify-items: center;
+    text-align: center;
+    padding-top: 3vh;
+  }
+  .kicker {
+    margin: 0;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .welcome h1,
+  .final h1 {
+    font-size: clamp(2.2rem, 5vw, 4.5rem);
+  }
+  .join-big {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: clamp(1.5rem, 4vw, 4rem);
+  }
+  .qr-big {
+    width: clamp(200px, 28vw, 420px);
+    padding: 12px;
+    background: #fff;
+    border-radius: 20px;
+  }
+  .how {
+    display: grid;
+    gap: 0.4rem;
+    text-align: left;
+  }
+  .how p,
+  .welcome p {
+    margin: 0;
+    font-size: clamp(1rem, 1.8vw, 1.6rem);
+  }
+  .url {
+    color: var(--mint);
+    font-weight: 600;
+    word-break: break-all;
+    max-width: 32ch;
+  }
+  .big-code {
+    font-size: clamp(3rem, 7vw, 6rem) !important;
+  }
+  .names {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(1.3rem, 2.4vw, 2.2rem) !important;
+  }
+  .podium {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.6rem;
+    width: min(720px, 100%);
+  }
+  .podium li {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1.3rem;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: clamp(1.2rem, 2.2vw, 2rem);
+  }
+  .podium li.winner {
+    border-color: #ffd166;
+    background: linear-gradient(135deg, rgba(255, 209, 102, 0.22), transparent 70%), var(--surface);
+  }
+  .podium .pname {
+    flex: 1;
+    text-align: left;
+    font-weight: 600;
+  }
+  .rank {
+    width: 2rem;
+    font-family: var(--display);
+    font-weight: 700;
+  }
+  @media (max-width: 860px) {
+    .bottom {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+    }
+  }
+</style>

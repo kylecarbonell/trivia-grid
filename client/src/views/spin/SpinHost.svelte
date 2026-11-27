@@ -1,0 +1,364 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import MusicToggle from "../../components/MusicToggle.svelte";
+  import ThemeScope from "../../components/ThemeScope.svelte";
+  import PuzzleBoard from "../../components/spin/PuzzleBoard.svelte";
+  import { createJoinLink } from "../../lib/joinLink.svelte";
+  import { navigate } from "../../lib/router.svelte";
+  import { connectSpin, money, type SpinView } from "../../lib/spin";
+  import { THEMES } from "../../lib/themes";
+
+  /** Spin & Solve host: sees the answer, runs the game. */
+  let { code }: { code: string } = $props();
+
+  let view = $state<SpinView | null>(null);
+  let fatal = $state("");
+  let error = $state("");
+  let connected = $state(false);
+  let conn: ReturnType<typeof connectSpin> | undefined;
+  const join = createJoinLink(() => code, "/spin/play");
+
+  onMount(() => {
+    const hostKey = localStorage.getItem(`spin-host:${code}`);
+    if (!hostKey) {
+      fatal = "This browser isn't the host for that game. Start a new game from the home page.";
+      return;
+    }
+    conn = connectSpin({
+      onConnect: async (call) => {
+        connected = true;
+        const res = await call("spin:host:join", { code, hostKey });
+        if (!res.ok) fatal = res.error;
+      },
+      onState: (v) => (view = v),
+      onDisconnect: () => (connected = false),
+    });
+    return () => conn?.close();
+  });
+
+  async function act(event: string, payload: object = {}) {
+    if (!conn) return;
+    const res = await conn.call(event, payload);
+    error = res.ok ? "" : res.error;
+  }
+
+  const r = $derived(view?.round ?? null);
+  const nameOf = (id: string | null | undefined) => view?.players.find((p) => p.id === id)?.name ?? "?";
+  const lastPuzzle = $derived(!!view && view.nextIndex >= view.puzzleCount);
+  const phaseText = $derived.by(() => {
+    if (!r) return "";
+    const who = nameOf(r.turnPlayerId);
+    if (r.phase === "turn") return `${who}'s turn: spin, buy a vowel, or solve`;
+    if (r.phase === "spinning") return `${who} is spinning…`;
+    if (r.phase === "guess") return `${who} landed on ${money(r.value)}: waiting for a consonant`;
+    return r.winnerId ? `${nameOf(r.winnerId)} solved it` : "Puzzle revealed";
+  });
+</script>
+
+<ThemeScope theme={view?.theme} />
+
+{#if fatal}
+  <main class="page">
+    <div class="panel">
+      <p class="error">{fatal}</p>
+      <button onclick={() => navigate("/")}>Home</button>
+    </div>
+  </main>
+{:else if !view}
+  <main class="page"><p class="muted">Connecting…</p></main>
+{:else}
+  <main class="page host">
+    <header>
+      <div>
+        <span class="badge">Spin &amp; Solve · Host</span>
+        <h1>{view.setTitle}</h1>
+      </div>
+      <div class="join panel">
+        {#if join.qrSvg}<span class="qr">{@html join.qrSvg}</span>{/if}
+        <span class="muted">Join at</span>
+        <a href={join.url} target="_blank" rel="noreferrer">{join.url}</a>
+        <span>Code <span class="code">{code}</span></span>
+        <a class="screen-btn" href={`/spin/screen/${code}`} target="_blank" rel="noreferrer">📺 Open big screen</a>
+      </div>
+    </header>
+    {#if !connected}<p class="error">Reconnecting…</p>{/if}
+    {#if error}<p class="error">{error}</p>{/if}
+
+    <div class="layout">
+      <section class="main">
+        {#if view.phase === "lobby"}
+          <div class="lobby panel">
+            <div>
+              <h2>Lobby</h2>
+              <p><strong>{view.players.length}</strong> {view.players.length === 1 ? "player has" : "players have"} joined.</p>
+              <p class="muted">{view.puzzleCount} puzzles in this set. Put the big screen on the TV so people can scan the QR code.</p>
+            </div>
+            <button class="start-btn" disabled={view.players.length === 0} onclick={() => act("spin:start")}>▶ Start game</button>
+          </div>
+        {:else if view.phase === "done"}
+          <div class="panel center">
+            <h2>That's the game!</h2>
+            <p class="muted">Final standings are on the big screen.</p>
+          </div>
+        {:else if r}
+          <p class="muted round-no">Puzzle {r.index + 1} of {view.puzzleCount}</p>
+          <PuzzleBoard board={r.board} category={r.category} answer={r.answer} />
+          <p class="answer"><span class="muted">Answer (only you see this):</span> {r.answer}</p>
+          {#if view.event}<p class="event {view.event.tone}">{view.event.text}</p>{/if}
+          <p class="phase">{phaseText}</p>
+          <p class="called muted">Called: {r.called.length ? r.called.join(" ") : "none yet"}</p>
+          <div class="controls">
+            {#if r.phase === "solved"}
+              <button class="primary" onclick={() => act("spin:next")}>{lastPuzzle ? "Show final standings" : "Next puzzle ▶"}</button>
+            {:else}
+              <button class="good" disabled={r.phase === "spinning"} onclick={() => act("spin:accept-solve")} title="They said the answer out loud">
+                ✓ {nameOf(r.turnPlayerId)} solved it
+              </button>
+              <button disabled={r.phase === "spinning"} onclick={() => act("spin:skip-turn")}>Skip turn</button>
+              <button class="ghost" onclick={() => confirm("Reveal the answer? Nobody wins this puzzle.") && act("spin:reveal")}>Reveal puzzle</button>
+            {/if}
+          </div>
+        {:else}
+          <div class="panel center">
+            <p>Ready for puzzle {view.nextIndex + 1} of {view.puzzleCount}.</p>
+            <button class="primary" onclick={() => act("spin:next")}>{lastPuzzle ? "Show final standings" : "Next puzzle ▶"}</button>
+          </div>
+        {/if}
+      </section>
+
+      <aside>
+        <div class="panel side">
+          <h3>Players</h3>
+          <ul class="players">
+            {#each view.players as p (p.id)}
+              <li class:turn={r?.turnPlayerId === p.id && r.phase !== "solved"} class:offline={!p.connected}>
+                <span class="name">{p.name}</span>
+                <span class="nums">
+                  <span class="round" title="This puzzle">{money(p.round)}</span>
+                  <span class="total" title="Banked total">{money(p.total)}</span>
+                </span>
+                <span class="adjust">
+                  <button class="ghost" onclick={() => act("spin:adjust", { playerId: p.id, delta: -100 })} aria-label={`Subtract 100 from ${p.name}`}>−</button>
+                  <button class="ghost" onclick={() => act("spin:adjust", { playerId: p.id, delta: 100 })} aria-label={`Add 100 to ${p.name}`}>+</button>
+                </span>
+              </li>
+            {:else}
+              <li class="muted">No players yet</li>
+            {/each}
+          </ul>
+          <p class="muted small">Left: this puzzle · Right: banked total</p>
+        </div>
+        <div class="panel side">
+          <label class="row-label">
+            <span>Theme</span>
+            <select value={view.theme} onchange={(e) => act("spin:theme", { theme: e.currentTarget.value })}>
+              {#each THEMES as t (t.id)}<option value={t.id}>{t.icon} {t.name}</option>{/each}
+            </select>
+          </label>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <MusicToggle theme={view.theme} />
+{/if}
+
+<style>
+  .host {
+    display: grid;
+    gap: 1rem;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+  }
+  .badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .join {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.9rem;
+  }
+  .join a {
+    color: var(--mint);
+    word-break: break-all;
+  }
+  .qr {
+    width: 56px;
+    padding: 3px;
+    background: #fff;
+    border-radius: 6px;
+  }
+  .qr :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .screen-btn {
+    padding: 0.4rem 0.8rem;
+    border-radius: 10px;
+    background: var(--special);
+    color: var(--special-ink) !important;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 1rem;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .main {
+    display: grid;
+    gap: 0.8rem;
+    min-width: 0;
+  }
+  .main p {
+    margin: 0;
+  }
+  .lobby {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    border-color: var(--mint);
+  }
+  .lobby p {
+    margin: 0.2rem 0 0;
+  }
+  .start-btn {
+    padding: 0.85rem 1.6rem;
+    font-size: 1.15rem;
+    font-family: var(--display);
+    background: var(--special);
+    color: var(--special-ink);
+  }
+  .start-btn:disabled {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .center {
+    display: grid;
+    gap: 0.75rem;
+    justify-items: center;
+    text-align: center;
+  }
+  .round-no {
+    text-align: center;
+  }
+  .answer {
+    text-align: center;
+    font-weight: 600;
+  }
+  .event {
+    text-align: center;
+    font-weight: 700;
+    font-size: 1.1rem;
+  }
+  .event.good {
+    color: var(--mint);
+  }
+  .event.bad {
+    color: var(--danger);
+  }
+  .phase {
+    text-align: center;
+    font-family: var(--display);
+    font-size: 1.2rem;
+  }
+  .called {
+    text-align: center;
+    letter-spacing: 0.15em;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  aside {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .side {
+    display: grid;
+    gap: 0.6rem;
+  }
+  .players {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.35rem;
+  }
+  .players li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 2px solid transparent;
+  }
+  .players li.turn {
+    border-color: var(--accent);
+  }
+  .players li.offline {
+    opacity: 0.55;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nums {
+    display: flex;
+    gap: 0.5rem;
+    font-family: var(--display);
+    font-weight: 700;
+  }
+  .round {
+    color: var(--muted);
+  }
+  .total {
+    color: var(--mint);
+  }
+  .adjust {
+    display: flex;
+    gap: 0.15rem;
+  }
+  .adjust button {
+    padding: 0.1rem 0.45rem;
+  }
+  .small {
+    margin: 0;
+    font-size: 0.8rem;
+  }
+  .row-label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--text);
+  }
+  .row-label select {
+    width: auto;
+  }
+</style>

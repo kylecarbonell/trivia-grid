@@ -211,7 +211,7 @@ async function loadGame(code: string): Promise<GameState | null> {
     theme: string;
     started: boolean;
   }>(
-    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, buzz_delay_seconds, theme, started FROM games WHERE code = $1",
+    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, buzz_delay_seconds, theme, started FROM games WHERE code = $1 AND kind = 'trivia'",
     [code],
   );
   const row = rows[0];
