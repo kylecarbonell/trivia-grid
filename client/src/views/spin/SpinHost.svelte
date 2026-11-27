@@ -2,10 +2,11 @@
   import { onMount } from "svelte";
   import MusicToggle from "../../components/MusicToggle.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
+  import LetterPad from "../../components/spin/LetterPad.svelte";
   import PuzzleBoard from "../../components/spin/PuzzleBoard.svelte";
   import { createJoinLink } from "../../lib/joinLink.svelte";
   import { navigate } from "../../lib/router.svelte";
-  import { connectSpin, money, type SpinView } from "../../lib/spin";
+  import { CONSONANTS, VOWELS, connectSpin, money, type SpinView } from "../../lib/spin";
   import { THEMES } from "../../lib/themes";
 
   /** Spin & Solve host: sees the answer, runs the game. */
@@ -50,7 +51,9 @@
     const who = nameOf(r.turnPlayerId);
     if (r.phase === "turn") return `${who}'s turn: spin, buy a vowel, or solve`;
     if (r.phase === "spinning") return `${who} is spinning…`;
-    if (r.phase === "guess") return `${who} landed on ${money(r.value)}: waiting for a consonant`;
+    if (r.phase === "guess") return `${who} landed on ${money(r.value)}: they say a consonant`;
+    if (r.phase === "vowel") return `${who} is buying a vowel`;
+    if (r.phase === "solving") return `${who} is solving: listen to their answer`;
     return r.winnerId ? `${nameOf(r.winnerId)} solved it` : "Puzzle revealed";
   });
 </script>
@@ -107,13 +110,38 @@
           {#if view.event}<p class="event {view.event.tone}">{view.event.text}</p>{/if}
           <p class="phase">{phaseText}</p>
           <p class="called muted">Called: {r.called.length ? r.called.join(" ") : "none yet"}</p>
+          <!-- The player says it out loud; the host enters it here. -->
+          {#if r.phase === "guess"}
+            <section class="panel enter">
+              <h3>Click the consonant {nameOf(r.turnPlayerId)} says <span class="muted">({money(r.value)} each)</span></h3>
+              <LetterPad letters={CONSONANTS} called={r.called} onPick={(l) => act("spin:letter", { letter: l })} />
+            </section>
+          {:else if r.phase === "vowel"}
+            <section class="panel enter">
+              <h3>Click the vowel {nameOf(r.turnPlayerId)} says <span class="muted">(costs {money(view.vowelCost)})</span></h3>
+              <LetterPad letters={VOWELS} called={r.called} onPick={(l) => act("spin:letter", { letter: l })} />
+              <button class="ghost" onclick={() => act("spin:cancel")}>Cancel: back to their choice</button>
+            </section>
+          {:else if r.phase === "solving"}
+            <section class="panel enter">
+              <h3>Is {nameOf(r.turnPlayerId)}'s answer right?</h3>
+              <p class="answer-big">{r.answer}</p>
+              <div class="judge">
+                <button class="good" onclick={() => act("spin:solve-result", { correct: true })}>✓ Correct</button>
+                <button class="bad" onclick={() => act("spin:solve-result", { correct: false })}>✗ Wrong</button>
+              </div>
+              <button class="ghost" onclick={() => act("spin:cancel")}>Cancel: back to their choice</button>
+            </section>
+          {/if}
           <div class="controls">
             {#if r.phase === "solved"}
               <button class="primary" onclick={() => act("spin:next")}>{lastPuzzle ? "Show final standings" : "Next puzzle ▶"}</button>
             {:else}
-              <button class="good" disabled={r.phase === "spinning"} onclick={() => act("spin:accept-solve")} title="They said the answer out loud">
-                ✓ {nameOf(r.turnPlayerId)} solved it
-              </button>
+              {#if r.phase !== "solving"}
+                <button class="good" disabled={r.phase === "spinning"} onclick={() => act("spin:accept-solve")} title="They said the right answer without pressing Solve">
+                  ✓ {nameOf(r.turnPlayerId)} solved it
+                </button>
+              {/if}
               <button disabled={r.phase === "spinning"} onclick={() => act("spin:skip-turn")}>Skip turn</button>
               <button class="ghost" onclick={() => confirm("Reveal the answer? Nobody wins this puzzle.") && act("spin:reveal")}>Reveal puzzle</button>
             {/if}
@@ -284,6 +312,31 @@
   .called {
     text-align: center;
     letter-spacing: 0.15em;
+  }
+  .enter {
+    display: grid;
+    gap: 0.75rem;
+    border-color: var(--accent);
+  }
+  .enter h3 {
+    margin: 0;
+    text-align: center;
+  }
+  .answer-big {
+    text-align: center;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 1.6rem;
+    color: var(--mint);
+  }
+  .judge {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  .judge button {
+    padding: 0.9rem;
+    font-size: 1.15rem;
   }
   .controls {
     display: flex;

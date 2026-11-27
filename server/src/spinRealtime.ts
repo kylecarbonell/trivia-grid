@@ -119,10 +119,10 @@ export function registerSpinRealtime(io: Server) {
     );
 
     // ---- players
+    // Players only choose an action; letters and answers are said out loud and entered by the host.
     onPlayer("spin:spin", z.object({}), (g, id) => scheduleSpin(g, spin.spinWheel(g, id)));
-    onPlayer("spin:consonant", z.object({ letter: z.string().length(1) }), (g, id, { letter }) => spin.guessConsonant(g, id, letter));
-    onPlayer("spin:vowel", z.object({ letter: z.string().length(1) }), (g, id, { letter }) => spin.buyVowel(g, id, letter));
-    onPlayer("spin:solve", z.object({ text: z.string().min(1).max(100) }), (g, id, { text }) => ({ correct: spin.solve(g, id, text) }));
+    onPlayer("spin:buy-vowel", z.object({}), (g, id) => spin.requestVowel(g, id));
+    onPlayer("spin:solve", z.object({}), (g, id) => spin.requestSolve(g, id));
 
     // ---- host
     onHost("spin:start", z.object({}), (g) => spin.startSpinGame(g));
@@ -130,6 +130,9 @@ export function registerSpinRealtime(io: Server) {
     onHost("spin:reveal", z.object({}), (g) => spin.revealPuzzle(g));
     onHost("spin:skip-turn", z.object({}), (g) => spin.skipTurn(g));
     onHost("spin:accept-solve", z.object({}), (g) => spin.hostAcceptSolve(g));
+    onHost("spin:letter", z.object({ letter: z.string().length(1) }), (g, { letter }) => spin.hostLetter(g, letter));
+    onHost("spin:solve-result", z.object({ correct: z.boolean() }), (g, { correct }) => spin.hostSolveResult(g, correct));
+    onHost("spin:cancel", z.object({}), (g) => spin.hostCancel(g));
     onHost("spin:adjust", z.object({ playerId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }), (g, { playerId, delta }) =>
       spin.adjustTotal(g, playerId, delta),
     );

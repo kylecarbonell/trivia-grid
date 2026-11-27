@@ -78,7 +78,7 @@
   }
   /* Big screen: limited by height too, so board + wheel fit on one TV screen. */
   .large {
-    --tile-w: clamp(2rem, min(5.4vw, 7.4vh), 5.2rem);
+    --tile-w: var(--puzzle-tile, clamp(2rem, min(5.4vw, 7.4vh), 5.2rem));
   }
   .rows {
     display: grid;

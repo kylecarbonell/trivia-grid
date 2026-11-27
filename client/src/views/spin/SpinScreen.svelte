@@ -30,6 +30,14 @@
   });
 
   const r = $derived(view?.round ?? null);
+  /** What the current player is doing, under their name. */
+  function doing(phase: string, value: number) {
+    if (phase === "spinning") return "is spinning…";
+    if (phase === "guess") return `· ${money(value)}: call a consonant`;
+    if (phase === "vowel") return "is buying a vowel";
+    if (phase === "solving") return "is solving!";
+    return "";
+  }
   const nameOf = (id: string | null | undefined) => view?.players.find((p) => p.id === id)?.name ?? "?";
   const standings = $derived([...(view?.players ?? [])].sort((a, b) => b.total - a.total));
 
@@ -107,50 +115,48 @@
         </span>
       </header>
 
+      <!-- The wheel takes about three-quarters of the screen height; everything else sits beside it. -->
       <div class="stage">
-        <div class="board-area" class:shake>
-          {#if r}
-            <PuzzleBoard board={r.board} category={r.category} large />
-            {#if banner}
-              {#key banner.key}<p class="banner {banner.tone}">{banner.text}</p>{/key}
-            {/if}
-            {#if r.phase === "solved"}
-              <p class="solved">{r.winnerId ? `🎉 ${nameOf(r.winnerId)} solved it!` : "Here's the answer"}</p>
-            {/if}
-          {:else}
-            <p class="between">Get ready for puzzle {view.nextIndex + 1} of {view.puzzleCount}…</p>
-          {/if}
+        <div class="wheel-box">
+          <Wheel wedges={view.wedges} spin={r?.spin ?? null} />
         </div>
-
-        <div class="bottom">
-          <div class="wheel-box">
-            <Wheel wedges={view.wedges} spin={r?.spin ?? null} />
-          </div>
-          <div class="side">
-            {#if r && r.phase !== "solved"}
-              <p class="turn">
-                <span class="muted">Turn:</span> <strong>{nameOf(r.turnPlayerId)}</strong>
-                {#if r.phase === "guess"}<span class="value">· {money(r.value)}</span>{/if}
-              </p>
-            {/if}
-            <ul class="scores">
-              {#each view.players as p (p.id)}
-                <li class:turn={r?.turnPlayerId === p.id && r.phase !== "solved"} class:offline={!p.connected}>
-                  <span class="pname">{p.name}</span>
-                  <span class="pround">{money(p.round)}</span>
-                  <span class="ptotal">{money(p.total)}</span>
-                </li>
-              {/each}
-            </ul>
-            <p class="legend muted">This puzzle · Total</p>
+        <div class="side">
+          <div class="board-area" class:shake>
             {#if r}
-              <p class="called">
-                {#each "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("") as l (l)}
-                  <span class:used={r.called.includes(l)}>{l}</span>
-                {/each}
-              </p>
+              <PuzzleBoard board={r.board} category={r.category} large />
+              {#if banner}
+                {#key banner.key}<p class="banner {banner.tone}">{banner.text}</p>{/key}
+              {/if}
+              {#if r.phase === "solved"}
+                <p class="solved">{r.winnerId ? `🎉 ${nameOf(r.winnerId)} solved it!` : "Here's the answer"}</p>
+              {/if}
+            {:else}
+              <p class="between">Get ready for puzzle {view.nextIndex + 1} of {view.puzzleCount}…</p>
             {/if}
           </div>
+          {#if r && r.phase !== "solved"}
+            <p class="turn">
+              <span class="muted">Turn:</span> <strong>{nameOf(r.turnPlayerId)}</strong>
+              <span class="doing">{doing(r.phase, r.value)}</span>
+            </p>
+          {/if}
+          <ul class="scores">
+            {#each view.players as p (p.id)}
+              <li class:turn={r?.turnPlayerId === p.id && r.phase !== "solved"} class:offline={!p.connected}>
+                <span class="pname">{p.name}</span>
+                <span class="pround">{money(p.round)}</span>
+                <span class="ptotal">{money(p.total)}</span>
+              </li>
+            {/each}
+          </ul>
+          <p class="legend muted">This puzzle · Total</p>
+          {#if r}
+            <p class="called">
+              {#each "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("") as l (l)}
+                <span class:used={r.called.includes(l)}>{l}</span>
+              {/each}
+            </p>
+          {/if}
         </div>
       </div>
     {/if}
@@ -205,22 +211,41 @@
     width: 100%;
     height: auto;
   }
+  /* Wheel on the left at ~75% of the screen height; puzzle, turn and scores on the right. */
   .stage {
     display: grid;
-    gap: 1.25rem;
+    grid-template-columns: min(75vh, 52vw) minmax(0, 1fr);
+    gap: clamp(1rem, 2.5vw, 2.5rem);
+    align-items: center;
+  }
+  .wheel-box {
+    width: 100%;
+  }
+  .side {
+    display: grid;
+    gap: 0.6rem;
+    align-content: center;
+    min-width: 0;
+    font-size: clamp(1rem, 1.4vw, 1.4rem);
+    /* Tiles sized so a 14-letter row fits the column (the column is ~ 100vw - 75vh). */
+    --puzzle-tile: clamp(1.4rem, min(calc((100vw - 75vh) / 19), 6vh), 4rem);
+  }
+  .side p {
+    margin: 0;
   }
   .board-area {
     display: grid;
-    gap: 0.75rem;
+    gap: 0.6rem;
     justify-items: center;
   }
   .banner {
     margin: 0;
-    padding: 0.45rem 1.4rem;
+    padding: 0.4rem 1.2rem;
     border-radius: 999px;
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.2rem, 2.2vw, 2.1rem);
+    font-size: clamp(1.1rem, 1.9vw, 1.9rem);
+    text-align: center;
     background: var(--surface-2);
     animation: pop 350ms cubic-bezier(0.3, 1.6, 0.5, 1);
   }
@@ -239,16 +264,16 @@
     }
   }
   .solved {
-    margin: 0;
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.6rem, 3vw, 3rem);
+    font-size: clamp(1.4rem, 2.6vw, 2.6rem);
     color: var(--mint);
   }
   .between {
-    margin: 4rem 0;
+    margin: 3rem 0 !important;
     font-family: var(--display);
-    font-size: clamp(1.6rem, 3vw, 3rem);
+    font-size: clamp(1.4rem, 2.6vw, 2.6rem);
+    text-align: center;
   }
   .shake {
     animation: shake 600ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
@@ -264,47 +289,30 @@
       animation: none;
     }
   }
-  .bottom {
-    display: grid;
-    grid-template-columns: minmax(200px, 36vh) minmax(0, 1fr);
-    gap: clamp(1rem, 3vw, 3rem);
-    align-items: center;
-    justify-content: center;
-  }
-  .wheel-box {
-    width: min(36vh, 100%);
-  }
-  .side {
-    display: grid;
-    gap: 0.6rem;
-    font-size: clamp(1rem, 1.6vw, 1.5rem);
-    max-width: 620px;
-  }
-  .side p {
-    margin: 0;
-  }
   .turn {
     font-family: var(--display);
-    font-size: 1.3em;
+    font-size: 1.35em;
+    text-align: center;
   }
   .turn strong {
     color: var(--accent);
   }
-  .value {
+  .doing {
     color: var(--mint);
+    font-size: 0.8em;
   }
   .scores {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 0.4rem;
+    gap: 0.35rem;
   }
   .scores li {
     display: grid;
     grid-template-columns: 1fr auto auto;
     gap: 1rem;
-    padding: 0.5rem 0.9rem;
+    padding: 0.4rem 0.9rem;
     border-radius: 12px;
     background: var(--surface);
     border: 3px solid transparent;
@@ -434,10 +442,17 @@
     font-family: var(--display);
     font-weight: 700;
   }
-  @media (max-width: 860px) {
-    .bottom {
+  @media (max-width: 860px), (max-aspect-ratio: 1/1) {
+    .stage {
       grid-template-columns: minmax(0, 1fr);
       justify-items: center;
+    }
+    .wheel-box {
+      width: min(75vw, 60vh);
+    }
+    .side {
+      --puzzle-tile: clamp(1.4rem, 6vw, 3rem);
+      width: 100%;
     }
   }
 </style>

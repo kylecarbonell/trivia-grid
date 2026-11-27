@@ -182,15 +182,19 @@ An original prize-wheel puzzle game, built on the same stack and the same three 
 | Screen | Address | Shows |
 |---|---|---|
 | Host | `/spin/host/CODE` | The answer, the board with hidden letters shown faintly, whose turn it is, and controls: **Start game**, **Next puzzle**, **Skip turn**, **✓ *player* solved it** (for spoken answers), **Reveal puzzle**, score ±100, theme |
-| Big screen | `/spin/screen/CODE` | Lobby with a big join QR, then the puzzle board (tiles flip as letters are found), the spinning wheel, whose turn, banners ("3 T's! +1,350", "Bust!"), scores and called letters; final standings at the end |
-| Player | `/spin/play/CODE` | The puzzle and your money; on your turn **Spin**, **Buy a vowel** or **Solve** with an on-screen letter pad |
+| Big screen | `/spin/screen/CODE` | Lobby with a big join QR, then the wheel (about three-quarters of the screen height) beside the puzzle board (tiles flip as letters are found), whose turn, banners ("3 T's! +1,350", "Bust!"), scores and called letters; final standings at the end |
+| Player | `/spin/play/CODE` | The puzzle and your money; on your turn just three buttons: **Spin**, **Buy a vowel** or **Solve**. Letters and answers are said out loud (the phone shows what to say) |
 
 **How a turn works**
 
 1. **Spin.** The server picks where the wheel lands (screens animate to it, so it can't be faked). There are 24 wedges: cash from 300 to 1,500, two **💥 Bust** (lose this puzzle's money and the turn) and two **⏭ Skip** (lose the turn).
-2. **Call a consonant.** Earn the wedge's value for each time it appears and keep your turn; a letter that isn't there passes the turn.
-3. **Buy a vowel** for 250 of this puzzle's money (needs at least 250).
-4. **Solve** by typing the answer (spaces and punctuation don't matter). Right: you bank this puzzle's money, at least 500, and everyone else's resets. Wrong: the turn passes.
+2. **Call a consonant** out loud; the host clicks it on their letter pad. Earn the wedge's value for each time it appears and keep your turn; a letter that isn't there passes the turn.
+3. **Buy a vowel** (needs at least 250 this puzzle): tap it, say the vowel, the host clicks it and 250 comes off.
+4. **Solve**: tap it and say the answer; the host marks it **✓ Correct** or **✗ Wrong**. Right: you bank this puzzle's money, at least 500, and everyone else's resets. Wrong: the turn passes.
+
+The host can **Cancel** a Buy a vowel or Solve that was tapped by mistake (nothing is charged).
+
+**Wheel odds.** 24 equal wedges: 20 cash (300–1,500, averaging about 600), 2 **Bust**, 2 **Skip**, so each spin is a 1 in 12 (8.3%) chance of Bust and the same for Skip. A 240,000-spin simulation of the server code matched this exactly.
 
 Players take turns in join order; whoever starts rotates each puzzle. The game ends after the last puzzle in the set.
 
@@ -233,7 +237,7 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 
 Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, buzzDelaySeconds?, theme?}`, `host:open-buzzers`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
 Big screen: `screen:join {code}`
-Spin & Solve (`spin:` prefix, state arrives as `spin:state`): `spin:host:join`, `spin:screen:join`, `spin:player:join`, `spin:spin`, `spin:consonant {letter}`, `spin:vowel {letter}`, `spin:solve {text}`, host `spin:start`, `spin:next`, `spin:reveal`, `spin:skip-turn`, `spin:accept-solve`, `spin:adjust`, `spin:theme`
+Spin & Solve (`spin:` prefix, state arrives as `spin:state`): `spin:host:join`, `spin:screen:join`, `spin:player:join`, `spin:spin`, `spin:buy-vowel`, `spin:solve`, host `spin:start`, `spin:letter {letter}`, `spin:solve-result {correct}`, `spin:cancel`, `spin:next`, `spin:reveal`, `spin:skip-turn`, `spin:accept-solve`, `spin:adjust`, `spin:theme`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 

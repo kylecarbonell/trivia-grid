@@ -48,8 +48,12 @@ type Round = {
   /** Money earned this round, per player; lost on Bust or when someone else solves. */
   scores: Map<string, number>;
   turnPlayerId: string;
-  /** turn: choose spin / vowel / solve · spinning: wheel moving · guess: pick a consonant · solved: round over */
-  phase: "turn" | "spinning" | "guess" | "solved";
+  /**
+   * turn: player picks spin / buy a vowel / solve · spinning: wheel moving ·
+   * guess: player says a consonant, host enters it · vowel: player says a vowel,
+   * host enters it · solving: player says the answer, host judges · solved: over
+   */
+  phase: "turn" | "spinning" | "guess" | "vowel" | "solving" | "solved";
   spin: { seq: number; wedge: number; endsAt: number } | null;
   /** Cash value the current player landed on (guess phase). */
   value: number;
@@ -318,7 +322,7 @@ function saveProgress(game: SpinGame) {
 
 /** Host: end the puzzle with no winner and show the answer. */
 export function revealPuzzle(game: SpinGame) {
-  const r = requireRound(game, "turn", "spinning", "guess");
+  const r = requireRound(game, "turn", "spinning", "guess", "vowel", "solving");
   r.phase = "solved";
   r.spin = null;
   r.winnerId = null;
@@ -330,14 +334,14 @@ export function revealPuzzle(game: SpinGame) {
 
 /** Host: move on to the next player. */
 export function skipTurn(game: SpinGame) {
-  const r = requireRound(game, "turn", "guess");
+  const r = requireRound(game, "turn", "guess", "vowel", "solving");
   event(game, `${nameOf(game, r.turnPlayerId)}'s turn was skipped.`, "info");
   nextTurn(game, r);
 }
 
 /** Host: the current player said the right answer out loud. */
 export function hostAcceptSolve(game: SpinGame) {
-  const r = requireRound(game, "turn", "guess");
+  const r = requireRound(game, "turn", "guess", "vowel", "solving");
   win(game, r, r.turnPlayerId);
 }
 
@@ -380,7 +384,7 @@ export function finishSpin(game: SpinGame, seq: number): boolean {
   if (wedge.kind === "cash") {
     r.phase = "guess";
     r.value = wedge.value;
-    event(game, `${who} landed on ${wedge.value.toLocaleString("en-US")}! Pick a consonant.`, "info");
+    event(game, `${who} landed on ${wedge.value.toLocaleString("en-US")}! Call a consonant.`, "info");
   } else if (wedge.kind === "bust") {
     r.scores.set(r.turnPlayerId, 0);
     event(game, `💥 Bust! ${who} loses this round's money.`, "bad");
@@ -392,18 +396,55 @@ export function finishSpin(game: SpinGame, seq: number): boolean {
   return true;
 }
 
-export function guessConsonant(game: SpinGame, playerId: string, raw: string) {
-  const r = requireTurn(game, playerId, "guess");
+// The player only picks an action on their phone (spin, buy a vowel, solve).
+// They say the letter or answer out loud; the host enters it.
+
+/** Player: wants to buy a vowel. They then say which one and the host enters it. */
+export function requestVowel(game: SpinGame, playerId: string) {
+  const r = requireTurn(game, playerId, "turn");
+  if (!vowelsLeft(r)) throw new GameError("There are no vowels left to buy");
+  const money = r.scores.get(playerId) ?? 0;
+  if (money < VOWEL_COST) throw new GameError(`A vowel costs ${VOWEL_COST}; you have ${money} this puzzle`);
+  r.phase = "vowel";
+  event(game, `${nameOf(game, playerId)} is buying a vowel…`, "info");
+}
+
+/** Player: wants to solve. They say the answer out loud and the host judges it. */
+export function requestSolve(game: SpinGame, playerId: string) {
+  requireTurn(game, playerId, "turn").phase = "solving";
+  event(game, `${nameOf(game, playerId)} is solving…`, "info");
+}
+
+/**
+ * Host: enter the letter the player said. A consonant after a cash spin, or a
+ * vowel when they're buying one (it costs VOWEL_COST then).
+ */
+export function hostLetter(game: SpinGame, raw: string) {
+  const r = requireRound(game, "guess", "vowel");
   const letter = raw.toUpperCase();
-  if (!isLetter(letter) || letter.length !== 1) throw new GameError("Pick a letter");
-  if (VOWELS.has(letter)) throw new GameError("That's a vowel: pick a consonant");
+  if (letter.length !== 1 || !isLetter(letter)) throw new GameError("Pick a letter");
+  const buying = r.phase === "vowel";
+  if (buying && !VOWELS.has(letter)) throw new GameError("They're buying a vowel: A, E, I, O or U");
+  if (!buying && VOWELS.has(letter)) throw new GameError("That's a vowel: after a spin they call a consonant");
   if (r.called.has(letter)) throw new GameError(`${letter} has already been called`);
+  const id = r.turnPlayerId;
+  const who = nameOf(game, id);
   r.called.add(letter);
   const n = count(r, letter);
-  const who = nameOf(game, playerId);
+  if (buying) {
+    r.scores.set(id, (r.scores.get(id) ?? 0) - VOWEL_COST);
+    if (n > 0) {
+      event(game, `${who} bought ${n === 1 ? "an" : n} ${letter}${n === 1 ? "" : "'s"}!`, "good");
+      r.phase = "turn";
+    } else {
+      event(game, `No ${letter}'s. Next player!`, "bad");
+      nextTurn(game, r);
+    }
+    return;
+  }
   if (n > 0) {
     const earned = r.value * n;
-    r.scores.set(playerId, (r.scores.get(playerId) ?? 0) + earned);
+    r.scores.set(id, (r.scores.get(id) ?? 0) + earned);
     event(game, `${n === 1 ? "There's 1" : `There are ${n}`} ${letter}${n === 1 ? "" : "'s"}! ${who} +${earned.toLocaleString("en-US")}`, "good");
     r.phase = "turn";
     r.value = 0;
@@ -414,35 +455,19 @@ export function guessConsonant(game: SpinGame, playerId: string, raw: string) {
   }
 }
 
-export function buyVowel(game: SpinGame, playerId: string, raw: string) {
-  const r = requireTurn(game, playerId, "turn");
-  const letter = raw.toUpperCase();
-  if (!VOWELS.has(letter)) throw new GameError("Pick a vowel: A, E, I, O or U");
-  if (r.called.has(letter)) throw new GameError(`${letter} has already been called`);
-  const money = r.scores.get(playerId) ?? 0;
-  if (money < VOWEL_COST) throw new GameError(`A vowel costs ${VOWEL_COST}; you have ${money} this round`);
-  r.scores.set(playerId, money - VOWEL_COST);
-  r.called.add(letter);
-  const n = count(r, letter);
-  const who = nameOf(game, playerId);
-  if (n > 0) {
-    event(game, `${who} bought ${n === 1 ? "an" : n} ${letter}${n === 1 ? "" : "'s"}!`, "good");
-  } else {
-    event(game, `No ${letter}'s. Next player!`, "bad");
-    nextTurn(game, r);
-  }
+/** Host: was the spoken answer right? Right banks the money; wrong passes the turn. */
+export function hostSolveResult(game: SpinGame, correct: boolean) {
+  const r = requireRound(game, "solving");
+  if (correct) return win(game, r, r.turnPlayerId);
+  event(game, `That's not it, ${nameOf(game, r.turnPlayerId)}. Next player!`, "bad");
+  nextTurn(game, r);
 }
 
-/** Typed solve: right if the letters match (spaces and punctuation don't matter). */
-export function solve(game: SpinGame, playerId: string, attempt: string): boolean {
-  const r = requireTurn(game, playerId, "turn");
-  if (lettersOnly(attempt) === lettersOnly(r.puzzle.phrase)) {
-    win(game, r, playerId);
-    return true;
-  }
-  event(game, `"${attempt.trim().toUpperCase().slice(0, 60)}" isn't it. Next player!`, "bad");
-  nextTurn(game, r);
-  return false;
+/** Host: back out of buying a vowel or solving (e.g. tapped by mistake); same player's turn. */
+export function hostCancel(game: SpinGame) {
+  const r = requireRound(game, "vowel", "solving");
+  r.phase = "turn";
+  event(game, `Back to ${nameOf(game, r.turnPlayerId)}: spin, buy a vowel, or solve.`, "info");
 }
 
 function win(game: SpinGame, r: Round, playerId: string) {

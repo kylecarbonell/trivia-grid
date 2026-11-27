@@ -1,10 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
-  import LetterPad from "../../components/spin/LetterPad.svelte";
   import PuzzleBoard from "../../components/spin/PuzzleBoard.svelte";
   import { navigate } from "../../lib/router.svelte";
-  import { CONSONANTS, VOWELS, connectSpin, money, type SpinView } from "../../lib/spin";
+  import { connectSpin, money, type SpinView } from "../../lib/spin";
 
   /** Spin & Solve player phone: your turn's actions, otherwise who's up and your score. */
   let { code }: { code: string } = $props();
@@ -20,9 +19,6 @@
   let connected = $state(false);
   let conn: ReturnType<typeof connectSpin> | undefined;
 
-  // What the player is doing on their turn: choosing, picking a vowel, or typing a solve.
-  let mode = $state<"choose" | "vowel" | "solve">("choose");
-  let attempt = $state("");
 
   async function join(call: (e: string, p?: object) => Promise<import("../../lib/socket").AckResult>) {
     if (!name.trim()) return;
@@ -66,17 +62,13 @@
   const nameOf = (id: string | null | undefined) => view?.players.find((p) => p.id === id)?.name ?? "?";
   const canBuyVowel = $derived(!!r && !!mine && r.vowelsLeft && mine.round >= (view?.vowelCost ?? 250));
 
-  // Back to the main choices whenever the turn moves on.
-  $effect(() => {
-    if (!myTurn || r?.phase !== "turn") {
-      mode = "choose";
-      attempt = "";
-    }
-  });
-
-  async function submitSolve(e: SubmitEvent) {
-    e.preventDefault();
-    if (attempt.trim()) await act("spin:solve", { text: attempt });
+  /** What everyone else sees while someone takes their turn. */
+  function othersText(phase: string, value: number) {
+    if (phase === "spinning") return "Spinning…";
+    if (phase === "guess") return `Calling a consonant for ${money(value)}`;
+    if (phase === "vowel") return "Buying a vowel";
+    if (phase === "solving") return "Trying to solve it!";
+    return "Deciding what to do…";
   }
 </script>
 
@@ -133,41 +125,39 @@
       {:else if !myTurn}
         <section class="panel center">
           <p class="whose"><strong>{nameOf(r.turnPlayerId)}</strong>'s turn</p>
-          <p class="muted">{r.phase === "spinning" ? "Spinning…" : r.phase === "guess" ? `Picking a consonant for ${money(r.value)}` : "Deciding what to do…"}</p>
+          <p class="muted">{othersText(r.phase, r.value)}</p>
         </section>
       {:else if r.phase === "spinning"}
-        <section class="panel center"><p class="whose">🎡 Spinning…</p></section>
+        <section class="panel center say"><span class="big-emoji" aria-hidden="true">🎡</span><p class="whose">Spinning…</p></section>
       {:else if r.phase === "guess"}
-        <section class="panel turn-panel">
-          <h3>{money(r.value)} each: pick a consonant</h3>
-          <LetterPad letters={CONSONANTS} called={r.called} onPick={(l) => act("spin:consonant", { letter: l })} />
+        <section class="panel center say">
+          <span class="big-emoji" aria-hidden="true">🗣️</span>
+          <p class="whose">{money(r.value)} each!</p>
+          <p>Say a <strong>consonant</strong> out loud to the host.</p>
         </section>
-      {:else if mode === "vowel"}
-        <section class="panel turn-panel">
-          <h3>Buy a vowel ({money(view.vowelCost)})</h3>
-          <LetterPad letters={VOWELS} called={r.called} onPick={(l) => act("spin:vowel", { letter: l })} />
-          <button class="ghost" onclick={() => (mode = "choose")}>Back</button>
+      {:else if r.phase === "vowel"}
+        <section class="panel center say">
+          <span class="big-emoji" aria-hidden="true">🗣️</span>
+          <p class="whose">Buying a vowel</p>
+          <p>Say <strong>A, E, I, O or U</strong> out loud to the host. It costs {money(view.vowelCost)}.</p>
         </section>
-      {:else if mode === "solve"}
-        <form class="panel turn-panel" onsubmit={submitSolve}>
-          <h3>Solve the puzzle</h3>
-          <input bind:value={attempt} maxlength="100" placeholder="Type the whole answer" autocomplete="off" autocapitalize="characters" />
-          <div class="actions">
-            <button class="primary" type="submit" disabled={!attempt.trim()}>Solve</button>
-            <button type="button" class="ghost" onclick={() => (mode = "choose")}>Back</button>
-          </div>
-          <p class="muted small">Spaces and punctuation don't matter. A wrong answer passes the turn.</p>
-        </form>
+      {:else if r.phase === "solving"}
+        <section class="panel center say">
+          <span class="big-emoji" aria-hidden="true">🗣️</span>
+          <p class="whose">Solve it!</p>
+          <p>Say the whole answer out loud to the host.</p>
+        </section>
       {:else}
         <section class="panel turn-panel">
-          <h3>Your turn!</h3>
+          <h3>Your turn! What do you want to do?</h3>
           <div class="choices">
             <button class="spin-btn" disabled={!r.consonantsLeft} onclick={() => act("spin:spin")}>🎡 Spin</button>
-            <button disabled={!canBuyVowel} onclick={() => (mode = "vowel")}>Buy a vowel · {money(view.vowelCost)}</button>
-            <button class="good" onclick={() => (mode = "solve")}>Solve</button>
+            <button disabled={!canBuyVowel} onclick={() => act("spin:buy-vowel")}>Buy a vowel · {money(view.vowelCost)}</button>
+            <button class="good" onclick={() => act("spin:solve")}>Solve</button>
           </div>
           {#if !r.consonantsLeft}<p class="muted small">No consonants left: buy a vowel or solve.</p>{/if}
           {#if r.vowelsLeft && (mine?.round ?? 0) < view.vowelCost}<p class="muted small">You need {money(view.vowelCost)} this puzzle to buy a vowel.</p>{/if}
+          <p class="muted small">After you choose, you'll say your letter or answer out loud.</p>
         </section>
       {/if}
     {/if}
@@ -278,20 +268,15 @@
     background: var(--surface-2);
     color: var(--muted);
   }
-  .actions {
-    display: flex;
-    gap: 0.5rem;
+  .say {
+    border-color: var(--accent);
   }
-  .actions button {
-    flex: 1;
+  .say strong {
+    color: var(--accent);
   }
   .small {
     margin: 0;
     font-size: 0.85rem;
     text-align: center;
-  }
-  input {
-    text-transform: uppercase;
-    font-size: 1.1rem;
   }
 </style>

@@ -14,7 +14,8 @@ export type SpinRound = {
   /** Host always; everyone once it's solved. */
   answer?: string;
   called: string[];
-  phase: "turn" | "spinning" | "guess" | "solved";
+  /** guess / vowel / solving: the player says it out loud and the host enters it. */
+  phase: "turn" | "spinning" | "guess" | "vowel" | "solving" | "solved";
   turnPlayerId: string;
   value: number;
   spin: { seq: number; wedge: number; remainingMs: number; durationMs: number } | null;
