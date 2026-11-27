@@ -118,10 +118,16 @@ api.delete("/puzzle-sets/:id", async (req, res) => {
 
 api.post("/spin/games", async (req, res) => {
   const parsed = z
-    .object({ setId: z.number().int().positive(), theme: z.string().max(40).default("classic") })
+    .object({
+      setId: z.number().int().positive(),
+      theme: z.string().max(40).default("classic"),
+      mode: z.enum(["single", "teams"]).default("single"),
+      teamCount: z.number().int().min(2).max(MAX_TEAMS).default(2),
+    })
     .safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "setId is required" });
-  res.status(201).json(await createSpinGame(parsed.data.setId, parsed.data.theme));
+  const { setId, ...options } = parsed.data;
+  res.status(201).json(await createSpinGame(setId, options));
 });
 
 /** Which game a code belongs to, so the Join form can send players to the right page. */

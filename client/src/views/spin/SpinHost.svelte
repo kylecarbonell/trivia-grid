@@ -7,7 +7,9 @@
   import { createJoinLink } from "../../lib/joinLink.svelte";
   import { navigate } from "../../lib/router.svelte";
   import { CONSONANTS, VOWELS, connectSpin, money, type SpinView } from "../../lib/spin";
+  import { teamColor } from "../../lib/teams";
   import { THEMES } from "../../lib/themes";
+  import SpinTeamEditor from "../../components/spin/SpinTeamEditor.svelte";
 
   /** Spin & Solve host: sees the answer, runs the game. */
   let { code }: { code: string } = $props();
@@ -43,12 +45,28 @@
     error = res.ok ? "" : res.error;
   }
 
+  /** For panels that show their own errors (the team editor). */
+  async function actResult(event: string, payload: object = {}): Promise<string | null> {
+    if (!conn) return "Not connected";
+    const res = await conn.call(event, payload);
+    return res.ok ? null : res.error;
+  }
+
   const r = $derived(view?.round ?? null);
-  const nameOf = (id: string | null | undefined) => view?.players.find((p) => p.id === id)?.name ?? "?";
+  const isTeams = $derived(view?.mode === "teams");
+  /** A contestant's name: the player, or the team in team mode. */
+  const nameOf = (id: string | null | undefined) => view?.contestants.find((c) => c.id === id)?.name ?? "?";
+  const playerName = (id: string) => view?.players.find((p) => p.id === id)?.name ?? "?";
+  const unteamed = $derived(isTeams && view ? view.players.filter((p) => !p.teamId).length : 0);
+  function startGame() {
+    if (unteamed && !confirm(`${unteamed} ${unteamed === 1 ? "player hasn't" : "players haven't"} picked a team yet and can't take turns until they do. Start anyway?`)) return;
+    act("spin:start");
+  }
   const lastPuzzle = $derived(!!view && view.nextIndex >= view.puzzleCount);
   const phaseText = $derived.by(() => {
     if (!r) return "";
-    const who = nameOf(r.turnPlayerId);
+    // In team mode, name the teammate who pressed the button.
+    const who = nameOf(r.turnId) + (isTeams && r.actorName && r.phase !== "turn" ? ` (${r.actorName})` : "");
     if (r.phase === "turn") return `${who}'s turn: spin, buy a vowel, or solve`;
     if (r.phase === "spinning") return `${who} is spinning…`;
     if (r.phase === "guess") return `${who} landed on ${money(r.value)}: they say a consonant`;
@@ -93,10 +111,12 @@
           <div class="lobby panel">
             <div>
               <h2>Lobby</h2>
-              <p><strong>{view.players.length}</strong> {view.players.length === 1 ? "player has" : "players have"} joined.</p>
+              <p>
+                <strong>{view.players.length}</strong> {view.players.length === 1 ? "player has" : "players have"} joined{#if unteamed}, <span class="warn-text">{unteamed} still picking a team</span>{/if}.
+              </p>
               <p class="muted">{view.puzzleCount} puzzles in this set. Put the big screen on the TV so people can scan the QR code.</p>
             </div>
-            <button class="start-btn" disabled={view.players.length === 0} onclick={() => act("spin:start")}>▶ Start game</button>
+            <button class="start-btn" disabled={view.players.length === 0} onclick={startGame}>▶ Start game</button>
           </div>
         {:else if view.phase === "done"}
           <div class="panel center">
@@ -113,18 +133,18 @@
           <!-- The player says it out loud; the host enters it here. -->
           {#if r.phase === "guess"}
             <section class="panel enter">
-              <h3>Click the consonant {nameOf(r.turnPlayerId)} says <span class="muted">({money(r.value)} each)</span></h3>
+              <h3>Click the consonant {nameOf(r.turnId)} says <span class="muted">({money(r.value)} each)</span></h3>
               <LetterPad letters={CONSONANTS} called={r.called} onPick={(l) => act("spin:letter", { letter: l })} />
             </section>
           {:else if r.phase === "vowel"}
             <section class="panel enter">
-              <h3>Click the vowel {nameOf(r.turnPlayerId)} says <span class="muted">(costs {money(view.vowelCost)})</span></h3>
+              <h3>Click the vowel {nameOf(r.turnId)} says <span class="muted">(costs {money(view.vowelCost)})</span></h3>
               <LetterPad letters={VOWELS} called={r.called} onPick={(l) => act("spin:letter", { letter: l })} />
               <button class="ghost" onclick={() => act("spin:cancel")}>Cancel: back to their choice</button>
             </section>
           {:else if r.phase === "solving"}
             <section class="panel enter">
-              <h3>Is {nameOf(r.turnPlayerId)}'s answer right?</h3>
+              <h3>Is {nameOf(r.turnId)}'s answer right?</h3>
               <p class="answer-big">{r.answer}</p>
               <div class="judge">
                 <button class="good" onclick={() => act("spin:solve-result", { correct: true })}>✓ Correct</button>
@@ -139,7 +159,7 @@
             {:else}
               {#if r.phase !== "solving"}
                 <button class="good" disabled={r.phase === "spinning"} onclick={() => act("spin:accept-solve")} title="They said the right answer without pressing Solve">
-                  ✓ {nameOf(r.turnPlayerId)} solved it
+                  ✓ {nameOf(r.turnId)} solved it
                 </button>
               {/if}
               <button disabled={r.phase === "spinning"} onclick={() => act("spin:skip-turn")}>Skip turn</button>
@@ -156,19 +176,28 @@
 
       <aside>
         <div class="panel side">
-          <h3>Players</h3>
+          <SpinTeamEditor {view} act={actResult} />
+        </div>
+        <div class="panel side">
+          <h3>{isTeams ? "Teams" : "Players"}</h3>
           <ul class="players">
-            {#each view.players as p (p.id)}
-              <li class:turn={r?.turnPlayerId === p.id && r.phase !== "solved"} class:offline={!p.connected}>
-                <span class="name">{p.name}</span>
-                <span class="nums">
-                  <span class="round" title="This puzzle">{money(p.round)}</span>
-                  <span class="total" title="Banked total">{money(p.total)}</span>
-                </span>
-                <span class="adjust">
-                  <button class="ghost" onclick={() => act("spin:adjust", { playerId: p.id, delta: -100 })} aria-label={`Subtract 100 from ${p.name}`}>−</button>
-                  <button class="ghost" onclick={() => act("spin:adjust", { playerId: p.id, delta: 100 })} aria-label={`Add 100 to ${p.name}`}>+</button>
-                </span>
+            {#each view.contestants as c (c.id)}
+              {@const online = c.memberIds.some((id) => view!.players.find((p) => p.id === id)?.connected)}
+              <li class:turn={r?.turnId === c.id && r.phase !== "solved"} class:offline={!online} class:team={isTeams} style:--team={teamColor(c.teamIndex)}>
+                <div class="row">
+                  <span class="name">{c.name}</span>
+                  <span class="nums">
+                    <span class="round" title="This puzzle">{money(c.round)}</span>
+                    <span class="total" title="Banked total">{money(c.total)}</span>
+                  </span>
+                  <span class="adjust">
+                    <button class="ghost" onclick={() => act("spin:adjust", { contestantId: c.id, delta: -100 })} aria-label={`Subtract 100 from ${c.name}`}>−</button>
+                    <button class="ghost" onclick={() => act("spin:adjust", { contestantId: c.id, delta: 100 })} aria-label={`Add 100 to ${c.name}`}>+</button>
+                  </span>
+                </div>
+                {#if isTeams}
+                  <span class="muted small">{c.memberIds.map(playerName).join(", ") || "No players yet"}</span>
+                {/if}
               </li>
             {:else}
               <li class="muted">No players yet</li>
@@ -360,13 +389,23 @@
     gap: 0.35rem;
   }
   .players li {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    display: grid;
+    gap: 0.2rem;
     padding: 0.45rem 0.6rem;
     border-radius: 10px;
     background: var(--surface-2);
     border: 2px solid transparent;
+  }
+  .players li.team {
+    border-left: 4px solid var(--team);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .warn-text {
+    color: var(--accent);
   }
   .players li.turn {
     border-color: var(--accent);

@@ -7,6 +7,7 @@
   import Wheel from "../../components/spin/Wheel.svelte";
   import { createJoinLink } from "../../lib/joinLink.svelte";
   import { connectSpin, money, type SpinView } from "../../lib/spin";
+  import { teamColor } from "../../lib/teams";
 
   /** Spin & Solve big screen: the puzzle, the wheel, whose turn it is, scores. View-only. */
   let { code }: { code: string } = $props();
@@ -38,8 +39,11 @@
     if (phase === "solving") return "is solving!";
     return "";
   }
-  const nameOf = (id: string | null | undefined) => view?.players.find((p) => p.id === id)?.name ?? "?";
-  const standings = $derived([...(view?.players ?? [])].sort((a, b) => b.total - a.total));
+  const isTeams = $derived(view?.mode === "teams");
+  /** A contestant's name: the player, or the team in team mode. */
+  const nameOf = (id: string | null | undefined) => view?.contestants.find((c) => c.id === id)?.name ?? "?";
+  const playerName = (id: string) => view?.players.find((p) => p.id === id)?.name ?? "?";
+  const standings = $derived([...(view?.contestants ?? [])].sort((a, b) => b.total - a.total));
 
   // Wrong-letter / bust / skip: shake the board briefly (only for events that
   // happen while this screen is open).
@@ -88,7 +92,18 @@
             <p class="code big-code">{code}</p>
           </div>
         </div>
-        <p class="names">{view.players.map((p) => p.name).join(" · ")}</p>
+        {#if isTeams}
+          <div class="lobby-teams">
+            {#each view.contestants as t (t.id)}
+              <div class="lobby-team" style:--team={teamColor(t.teamIndex)}>
+                <strong>{t.name}</strong>
+                <span>{t.memberIds.map(playerName).join(", ") || "—"}</span>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <p class="names">{view.players.map((p) => p.name).join(" · ")}</p>
+        {/if}
         <p class="muted">
           {view.players.length ? `${view.players.length} in. Waiting for the host to start…` : "Waiting for players…"}
         </p>
@@ -98,9 +113,12 @@
         <h1>Final standings</h1>
         <ol class="podium">
           {#each standings as p, i (p.id)}
-            <li animate:flip={{ duration: 400 }} class:winner={i === 0 && p.total > 0}>
+            <li animate:flip={{ duration: 400 }} class:winner={i === 0 && p.total > 0} style:--team={teamColor(p.teamIndex)} class:team={isTeams}>
               <span class="rank">{i === 0 && p.total > 0 ? "👑" : i + 1}</span>
-              <span class="pname">{p.name}</span>
+              <span class="pname">
+                {p.name}
+                {#if isTeams}<small class="members">{p.memberIds.map(playerName).join(", ")}</small>{/if}
+              </span>
               <span class="ptotal">{money(p.total)}</span>
             </li>
           {/each}
@@ -136,16 +154,21 @@
           </div>
           {#if r && r.phase !== "solved"}
             <p class="turn">
-              <span class="muted">Turn:</span> <strong>{nameOf(r.turnPlayerId)}</strong>
+              <span class="muted">Turn:</span> <strong>{nameOf(r.turnId)}</strong>
+              {#if isTeams && r.actorName && r.phase !== "turn"}<span class="muted actor">({r.actorName})</span>{/if}
               <span class="doing">{doing(r.phase, r.value)}</span>
             </p>
           {/if}
           <ul class="scores">
-            {#each view.players as p (p.id)}
-              <li class:turn={r?.turnPlayerId === p.id && r.phase !== "solved"} class:offline={!p.connected}>
-                <span class="pname">{p.name}</span>
-                <span class="pround">{money(p.round)}</span>
-                <span class="ptotal">{money(p.total)}</span>
+            {#each view.contestants as c (c.id)}
+              {@const online = c.memberIds.some((id) => view!.players.find((p) => p.id === id)?.connected)}
+              <li class:turn={r?.turnId === c.id && r.phase !== "solved"} class:offline={!online} class:team={isTeams} style:--team={teamColor(c.teamIndex)}>
+                <span class="pname">
+                  {c.name}
+                  {#if isTeams}<small class="members">{c.memberIds.map(playerName).join(", ")}</small>{/if}
+                </span>
+                <span class="pround">{money(c.round)}</span>
+                <span class="ptotal">{money(c.total)}</span>
               </li>
             {/each}
           </ul>
@@ -316,6 +339,45 @@
     border-radius: 12px;
     background: var(--surface);
     border: 3px solid transparent;
+  }
+  .scores li.team,
+  .podium li.team {
+    border-left: 6px solid var(--team);
+  }
+  .scores li.team .pname,
+  .podium li.team .pname {
+    color: var(--team);
+    font-weight: 700;
+  }
+  .members {
+    display: block;
+    font-size: 0.6em;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .actor {
+    font-size: 0.75em;
+  }
+  .lobby-teams {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+  }
+  .lobby-team {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 180px;
+    padding: 0.75rem 1.1rem;
+    border-radius: 14px;
+    background: var(--surface);
+    border-left: 6px solid var(--team);
+    text-align: left;
+    font-size: clamp(1rem, 1.5vw, 1.4rem);
+  }
+  .lobby-team strong {
+    color: var(--team);
+    font-family: var(--display);
   }
   .scores li.turn {
     border-color: var(--accent);

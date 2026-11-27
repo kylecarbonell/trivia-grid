@@ -123,6 +123,10 @@ export function registerSpinRealtime(io: Server) {
     onPlayer("spin:spin", z.object({}), (g, id) => scheduleSpin(g, spin.spinWheel(g, id)));
     onPlayer("spin:buy-vowel", z.object({}), (g, id) => spin.requestVowel(g, id));
     onPlayer("spin:solve", z.object({}), (g, id) => spin.requestSolve(g, id));
+    onPlayer("spin:set-team", z.object({ teamId: z.string() }), (g, id, { teamId }) => spin.spinSetPlayerTeam(g, id, teamId));
+    onPlayer("spin:create-team", z.object({ name: z.string().trim().min(1).max(30) }), (g, id, { name }) =>
+      spin.spinCreateTeamAndJoin(g, id, name),
+    );
 
     // ---- host
     onHost("spin:start", z.object({}), (g) => spin.startSpinGame(g));
@@ -133,8 +137,18 @@ export function registerSpinRealtime(io: Server) {
     onHost("spin:letter", z.object({ letter: z.string().length(1) }), (g, { letter }) => spin.hostLetter(g, letter));
     onHost("spin:solve-result", z.object({ correct: z.boolean() }), (g, { correct }) => spin.hostSolveResult(g, correct));
     onHost("spin:cancel", z.object({}), (g) => spin.hostCancel(g));
-    onHost("spin:adjust", z.object({ playerId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }), (g, { playerId, delta }) =>
-      spin.adjustTotal(g, playerId, delta),
+    onHost("spin:adjust", z.object({ contestantId: z.string(), delta: z.number().int().min(-100_000).max(100_000) }), (g, { contestantId, delta }) =>
+      spin.adjustTotal(g, contestantId, delta),
+    );
+    // Teams (same rules as Trivia Grid: mode and teams lock when the game starts)
+    onHost("spin:mode", z.object({ mode: z.enum(["single", "teams"]) }), (g, { mode }) => spin.setSpinMode(g, mode));
+    onHost("spin:team-add", z.object({ name: z.string().trim().min(1).max(30).optional() }), (g, { name }) => spin.spinCreateTeam(g, name));
+    onHost("spin:team-rename", z.object({ teamId: z.string(), name: z.string().trim().min(1).max(30) }), (g, { teamId, name }) =>
+      spin.spinRenameTeam(g, teamId, name),
+    );
+    onHost("spin:team-remove", z.object({ teamId: z.string() }), (g, { teamId }) => spin.spinRemoveTeam(g, teamId));
+    onHost("spin:team-assign", z.object({ playerId: z.string(), teamId: z.string() }), (g, { playerId, teamId }) =>
+      spin.spinSetPlayerTeam(g, playerId, teamId),
     );
     onHost("spin:theme", z.object({ theme: z.string().max(40) }), (g, { theme }) => spin.setSpinTheme(g, theme));
 

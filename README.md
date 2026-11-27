@@ -198,6 +198,8 @@ The host can **Cancel** a Buy a vowel or Solve that was tapped by mistake (nothi
 
 Players take turns in join order; whoever starts rotates each puzzle. The game ends after the last puzzle in the set.
 
+**Team mode.** Works like Trivia Grid's: pick **Single** or **Teams** (2–8) on the home page, or switch in the host's **Game mode** panel until **Start game**. After entering a name, players join a team or start a new one (before the start; late arrivals can join an existing team any time). Teams take turns; **any teammate** can tap Spin, Buy a vowel or Solve for the team, and everyone sees who did ("Red Team (Ana) is spinning…"). Puzzle money and banked totals belong to the team. Teams with no players are skipped in the turn order. The host can rename, add or remove teams in the lobby, move players between turns, and adjust team totals.
+
 **Puzzles.** A *Starter Puzzles* set of 8 is added automatically. Make your own at **Create or edit puzzles** (`/spin/sets`): a category and a phrase per puzzle, with a live board preview. Phrases are shown in capitals and use letters, numbers and `' & - . , ! ? :`; words can be at most 14 letters so they fit on a row.
 
 **Saving.** Players and banked totals are saved. If the server restarts mid-puzzle, that puzzle is replayed from the start; finished puzzles stay finished.
@@ -230,14 +232,14 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 | GET | `/api/games/:code/kind` | | `trivia` or `spin`, so the Join form can route |
 | GET/POST | `/api/puzzle-sets` | `{ title, puzzles: [{ category, phrase }] }` | List / create Spin & Solve puzzle sets |
 | GET/PUT/DELETE | `/api/puzzle-sets/:id` | same as POST | Read / replace / delete a set |
-| POST | `/api/spin/games` | `{ setId, theme? }` | New Spin & Solve game: `{ code, hostKey }` |
+| POST | `/api/spin/games` | `{ setId, theme?, mode?: "single" \| "teams", teamCount?: 2-8 }` | New Spin & Solve game: `{ code, hostKey }` |
 | POST | `/api/games` | `{ boardId, mode?: "single" \| "teams", teamCount?: 2-8, theme? }` | Returns `{ code, hostKey }` |
 
 ### Socket events
 
 Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, buzzDelaySeconds?, theme?}`, `host:open-buzzers`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
 Big screen: `screen:join {code}`
-Spin & Solve (`spin:` prefix, state arrives as `spin:state`): `spin:host:join`, `spin:screen:join`, `spin:player:join`, `spin:spin`, `spin:buy-vowel`, `spin:solve`, host `spin:start`, `spin:letter {letter}`, `spin:solve-result {correct}`, `spin:cancel`, `spin:next`, `spin:reveal`, `spin:skip-turn`, `spin:accept-solve`, `spin:adjust`, `spin:theme`
+Spin & Solve (`spin:` prefix, state arrives as `spin:state`): `spin:host:join`, `spin:screen:join`, `spin:player:join`, `spin:spin`, `spin:buy-vowel`, `spin:solve`, `spin:set-team {teamId}`, `spin:create-team {name}`, host `spin:start`, `spin:letter {letter}`, `spin:solve-result {correct}`, `spin:cancel`, `spin:mode {mode}`, `spin:team-add`, `spin:team-rename`, `spin:team-remove`, `spin:team-assign`, `spin:next`, `spin:reveal`, `spin:skip-turn`, `spin:accept-solve`, `spin:adjust`, `spin:theme`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
@@ -247,7 +249,7 @@ Server → client: `state` (a `GameView`, different for host and players)
 db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (trivia rules), boards.ts, db.ts, migrate.ts,
                   spin.ts + spinRealtime.ts (Spin & Solve rules and events), puzzles.ts (puzzle sets)
-client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
+client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad,SpinTeamEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

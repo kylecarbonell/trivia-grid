@@ -45,7 +45,7 @@
       const res = await fetch(spin ? "/api/spin/games" : "/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(spin ? { setId, theme } : { boardId, mode, teamCount, theme }),
+        body: JSON.stringify(spin ? { setId, theme, mode, teamCount } : { boardId, mode, teamCount, theme }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't create game");
@@ -120,6 +120,7 @@
           {/each}
         </select>
       </label>
+      {/if}
       <fieldset class="mode">
         <legend>Play as</legend>
         <label class="opt" class:on={mode === "single"}>
@@ -128,7 +129,7 @@
         </label>
         <label class="opt" class:on={mode === "teams"}>
           <input type="radio" bind:group={mode} value="teams" />
-          <span><strong>Teams</strong><small>Shared buzzer and score</small></span>
+          <span><strong>Teams</strong><small>{game === "spin" ? "Shared turns and money" : "Shared buzzer and score"}</small></span>
         </label>
       </fieldset>
       {#if mode === "teams"}
@@ -139,8 +140,7 @@
           </select>
         </label>
       {/if}
-      <p class="muted small">You can change this in the host panel until the first clue.</p>
-      {/if}
+      <p class="muted small">You can change this in the host panel until you press Start game.</p>
       <fieldset class="themes">
         <legend>Theme</legend>
         <div class="theme-grid" role="radiogroup" aria-label="Theme">

@@ -1,14 +1,29 @@
 <script lang="ts">
   import { teamColor } from "../lib/teams";
-  import type { GameView } from "../lib/types";
+  /** What the picker needs; both Trivia Grid and Spin & Solve views have it. */
+  type PickerView = {
+    started: boolean;
+    players: { id: string; name: string }[];
+    contestants: { id: string; name: string; memberIds: string[]; teamIndex: number }[];
+  };
 
   type Props = {
-    view: GameView;
+    view: PickerView;
     name: string;
     /** Sends a player event; resolves to an error message or null. */
     act: (event: string, payload?: object) => Promise<string | null>;
+    /** Event names to join / start a team (Spin & Solve uses "spin:" ones). */
+    events?: { join: string; create: string };
+    /** One line under the heading explaining what teams share. */
+    blurb?: string;
   };
-  let { view, name, act }: Props = $props();
+  let {
+    view,
+    name,
+    act,
+    events = { join: "player:set-team", create: "player:create-team" },
+    blurb = "Teammates share one buzzer and one score.",
+  }: Props = $props();
 
   const MAX_TEAMS = 8;
   const players = $derived(new Map(view.players.map((p) => [p.id, p])));
@@ -26,7 +41,7 @@
 
   function create(e: SubmitEvent) {
     e.preventDefault();
-    if (newTeam.trim()) run("player:create-team", { name: newTeam.trim() });
+    if (newTeam.trim()) run(events.create, { name: newTeam.trim() });
   }
 </script>
 
@@ -34,7 +49,7 @@
   <header>
     <p class="muted">Hi {name}!</p>
     <h2>Pick your team</h2>
-    <p class="muted small">Teammates share one buzzer and one score.</p>
+    <p class="muted small">{blurb}</p>
   </header>
 
   {#if view.contestants.length}
@@ -51,7 +66,7 @@
               {/if}
             </span>
           </div>
-          <button class="join" disabled={busy} onclick={() => run("player:set-team", { teamId: t.id })}>Join</button>
+          <button class="join" disabled={busy} onclick={() => run(events.join, { teamId: t.id })}>Join</button>
         </li>
       {/each}
     </ul>

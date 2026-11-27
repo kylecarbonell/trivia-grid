@@ -4,7 +4,20 @@ import type { AckResult } from "./socket";
 
 export type Wedge = { kind: "cash"; value: number } | { kind: "bust" } | { kind: "skip" };
 
-export type SpinPlayer = { id: string; name: string; total: number; connected: boolean; round: number };
+export type SpinPlayer = { id: string; name: string; connected: boolean; teamId: string | null };
+
+/** Who takes turns and holds money: a player (single mode) or a team (team mode). */
+export type SpinContestant = {
+  id: string;
+  name: string;
+  /** Banked total. */
+  total: number;
+  /** Money this puzzle. */
+  round: number;
+  memberIds: string[];
+  /** Position among teams (colours); -1 in single mode. */
+  teamIndex: number;
+};
 
 export type SpinRound = {
   index: number;
@@ -16,7 +29,10 @@ export type SpinRound = {
   called: string[];
   /** guess / vowel / solving: the player says it out loud and the host enters it. */
   phase: "turn" | "spinning" | "guess" | "vowel" | "solving" | "solved";
-  turnPlayerId: string;
+  /** Contestant whose turn it is. */
+  turnId: string;
+  /** Player who pressed the last button for the turn (teams: which teammate). */
+  actorName: string | null;
   value: number;
   spin: { seq: number; wedge: number; remainingMs: number; durationMs: number } | null;
   winnerId: string | null;
@@ -27,6 +43,7 @@ export type SpinRound = {
 export type SpinView = {
   code: string;
   role: "host" | "player" | "screen";
+  mode: "single" | "teams";
   phase: "lobby" | "playing" | "done";
   setTitle: string;
   theme: string;
@@ -36,9 +53,10 @@ export type SpinView = {
   puzzleCount: number;
   nextIndex: number;
   players: SpinPlayer[];
+  contestants: SpinContestant[];
   round: SpinRound | null;
   event: { seq: number; text: string; tone: "good" | "bad" | "info" } | null;
-  you?: string;
+  you?: { playerId: string; contestantId: string | null };
 };
 
 export const VOWELS = ["A", "E", "I", "O", "U"];
