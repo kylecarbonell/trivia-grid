@@ -341,7 +341,7 @@
   }
   .badge {
     display: inline-block;
-    font-size: 0.75rem;
+    font-size: 0.84rem;
     font-weight: 700;
     letter-spacing: 0.15em;
     text-transform: uppercase;
@@ -384,7 +384,7 @@
   }
   .start-btn {
     padding: 0.85rem 1.6rem;
-    font-size: 1.15rem;
+    font-size: 1.29rem;
     font-family: var(--display);
     background: var(--special);
     color: var(--special-ink);
@@ -404,12 +404,12 @@
     background: var(--special);
     color: var(--special-ink);
     font-weight: 600;
-    font-size: 0.9rem;
+    font-size: 1.01rem;
     text-decoration: none;
   }
   .small-btn {
     padding: 0.35rem 0.7rem;
-    font-size: 0.85rem;
+    font-size: 0.95rem;
   }
   .join a {
     color: var(--mint);
@@ -425,7 +425,7 @@
   }
   .small {
     margin: -0.4rem 0 0;
-    font-size: 0.8rem;
+    font-size: 0.9rem;
   }
   .qr {
     width: 72px;
@@ -492,7 +492,7 @@
     gap: 0.75rem;
   }
   .by {
-    font-size: 0.9rem;
+    font-size: 1.01rem;
   }
   @media (max-width: 860px) {
     .layout {
@@ -510,7 +510,7 @@
     font-weight: 600;
   }
   .buzzed {
-    font-size: 1.2rem;
+    font-size: 1.34rem;
     color: var(--accent);
   }
   .read-lock {
@@ -524,7 +524,7 @@
     background: var(--surface-2);
   }
   .read-aloud {
-    font-size: 0.9rem;
+    font-size: 1.01rem;
   }
   .timer-btn {
     background: var(--special);

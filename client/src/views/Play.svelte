@@ -240,7 +240,7 @@
     gap: 0.5rem;
   }
   .badge {
-    font-size: 0.75rem;
+    font-size: 0.84rem;
     font-weight: 700;
     letter-spacing: 0.15em;
     text-transform: uppercase;
@@ -261,7 +261,7 @@
     margin: 0;
   }
   .eyes {
-    font-size: 2.6rem;
+    font-size: 2.91rem;
   }
   .my-score {
     display: grid;
@@ -273,7 +273,7 @@
   }
   .my-score strong {
     font-family: var(--display);
-    font-size: 2.4rem;
+    font-size: 2.69rem;
     color: var(--mint);
   }
   .my-score strong.neg {
@@ -298,7 +298,7 @@
     flex: none;
   }
   .small {
-    font-size: 0.8rem;
+    font-size: 0.9rem;
   }
   .switch {
     margin-left: auto;
@@ -322,7 +322,7 @@
     background: var(--accent);
     color: var(--accent-ink);
     font-family: var(--display);
-    font-size: 2rem;
+    font-size: 2.24rem;
     font-weight: 700;
     letter-spacing: 0.15em;
     box-shadow:
@@ -330,7 +330,7 @@
       0 20px 40px color-mix(in srgb, var(--accent) 35%, transparent);
   }
   .buzzer small {
-    font-size: 0.75rem;
+    font-size: 0.84rem;
     letter-spacing: 0.05em;
     font-family: "Inter", sans-serif;
     opacity: 0.7;
@@ -349,7 +349,7 @@
     margin: 0;
     text-align: center;
     font-weight: 700;
-    font-size: 1.15rem;
+    font-size: 1.29rem;
   }
   .status.go {
     color: var(--mint);

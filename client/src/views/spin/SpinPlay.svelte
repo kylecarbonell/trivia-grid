@@ -141,7 +141,7 @@
     {:else if !r}
       <section class="panel center"><p class="muted">Next puzzle coming up…</p></section>
     {:else}
-      <PuzzleBoard board={r.board} category={r.category} maxCols={12} />
+      <PuzzleBoard board={r.board} category={r.category} />
       {#if view.event}<p class="event {view.event.tone}">{view.event.text}</p>{/if}
 
       {#if r.phase === "solved"}
@@ -205,7 +205,7 @@
     margin: 0;
     letter-spacing: 0.25em;
     text-transform: uppercase;
-    font-size: 0.75rem;
+    font-size: 0.84rem;
     font-weight: 700;
     color: var(--accent);
   }
@@ -216,7 +216,7 @@
     margin-left: 0.5rem;
     padding: 0.1rem 0.55rem;
     border-radius: 999px;
-    font-size: 0.75rem;
+    font-size: 0.84rem;
     background: var(--team);
     color: #0d1024;
     vertical-align: middle;
@@ -236,17 +236,17 @@
   .badge {
     font-family: var(--display);
     font-weight: 700;
-    font-size: 1.2rem;
+    font-size: 1.34rem;
   }
   .money {
     display: flex;
     align-items: baseline;
     gap: 0.4rem;
-    font-size: 0.9rem;
+    font-size: 1.01rem;
   }
   .money strong {
     font-family: var(--display);
-    font-size: 1.15rem;
+    font-size: 1.29rem;
     margin-right: 0.4rem;
   }
   .money .total {
@@ -263,7 +263,7 @@
     margin: 0;
   }
   .big-emoji {
-    font-size: 2.6rem;
+    font-size: 2.91rem;
   }
   .event {
     margin: 0;
@@ -278,7 +278,7 @@
   }
   .whose {
     font-family: var(--display);
-    font-size: 1.3rem;
+    font-size: 1.46rem;
   }
   .turn-panel {
     display: grid;
@@ -295,13 +295,13 @@
   }
   .choices button {
     padding: 1rem;
-    font-size: 1.15rem;
+    font-size: 1.29rem;
     font-family: var(--display);
   }
   .spin-btn {
     background: var(--special);
     color: var(--special-ink);
-    font-size: 1.5rem !important;
+    font-size: 1.68rem !important;
   }
   .spin-btn:disabled {
     background: var(--surface-2);
@@ -315,7 +315,7 @@
   }
   .small {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.95rem;
     text-align: center;
   }
 </style>

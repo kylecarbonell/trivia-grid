@@ -119,7 +119,7 @@
     margin: 0;
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1.25rem, 4vw, 2.6rem);
+    font-size: clamp(1.4rem, 4.48vw, 2.91rem);
     line-height: 1.2;
     text-wrap: balance;
   }
@@ -135,7 +135,7 @@
     color: var(--tile-ink);
   }
   .front .big {
-    font-size: clamp(3rem, 12vw, 7rem);
+    font-size: clamp(3.36rem, 13.44vw, 7.84rem);
   }
   .front.answer {
     background: var(--card-answer);
@@ -146,7 +146,7 @@
     transform: rotateY(180deg);
   }
   .listen {
-    font-size: clamp(2rem, 8vw, 3.5rem);
+    font-size: clamp(2.24rem, 8.96vw, 3.92rem);
   }
 
   /* Big screen: use most of the TV. */
@@ -157,13 +157,13 @@
     gap: 0.75rem;
   }
   .large .meta {
-    font-size: 1.6rem;
+    font-size: 1.79rem;
   }
   .large .face p {
-    font-size: clamp(2rem, 4.2vw, 4.2rem);
+    font-size: clamp(2.24rem, 4.7vw, 4.7rem);
   }
   .large .front .big {
-    font-size: clamp(5rem, 12vw, 10rem);
+    font-size: clamp(5.6rem, 13.44vw, 11.2rem);
   }
 
   /* Wrong answer: a quick side-to-side shake. */

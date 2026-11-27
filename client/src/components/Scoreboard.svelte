@@ -153,7 +153,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.3rem;
-    font-size: 0.8rem;
+    font-size: 0.9rem;
   }
   .member {
     padding: 0.1rem 0.45rem;

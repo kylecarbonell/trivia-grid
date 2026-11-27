@@ -27,7 +27,7 @@
   button {
     padding: 0.6rem 0;
     font-family: var(--display);
-    font-size: 1.2rem;
+    font-size: 1.34rem;
     background: var(--surface-2);
   }
   button:not(:disabled) {

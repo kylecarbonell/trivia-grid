@@ -67,7 +67,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    font-size: clamp(0.7rem, 1.6vw, 1rem);
+    font-size: clamp(0.78rem, 1.79vw, 1.12rem);
   }
 
   /* The tile is a 3D card: front shows the value, back is the "played" face. */
@@ -87,11 +87,11 @@
     min-height: 0;
   }
   .fit .front {
-    font-size: clamp(1.2rem, 4.5vh, 3.4rem);
+    font-size: clamp(1.34rem, 5.04vh, 3.81rem);
   }
   .fit .category {
     min-height: 0;
-    font-size: clamp(0.8rem, 1.9vh, 1.3rem);
+    font-size: clamp(0.9rem, 2.13vh, 1.46rem);
     padding: 0.7rem 0.5rem;
   }
   .tile:disabled {
@@ -131,7 +131,7 @@
     color: var(--tile-ink);
     font-family: var(--display);
     font-weight: 700;
-    font-size: clamp(1rem, 3.4vw, 2.4rem);
+    font-size: clamp(1.12rem, 3.81vw, 2.69rem);
     text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   }
   .back {
