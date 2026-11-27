@@ -1,13 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Board from "../components/Board.svelte";
   import FinalRound from "../components/FinalRound.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
   import TeamPicker from "../components/TeamPicker.svelte";
   import ThemeScope from "../components/ThemeScope.svelte";
-  import MusicToggle from "../components/MusicToggle.svelte";
-  import Scoreboard from "../components/Scoreboard.svelte";
   import { navigate } from "../lib/router.svelte";
   import { connectGame, type GameSocket } from "../lib/socket";
   import { teamColor } from "../lib/teams";
@@ -32,6 +29,7 @@
   const isTeams = $derived(view?.mode === "teams");
   const myTeam = $derived(isTeams ? view?.contestants.find((c) => c.id === mySide) : undefined);
   const myName = $derived(view?.players.find((p) => p.id === me)?.name);
+  const myScore = $derived(view?.contestants.find((c) => c.id === mySide)?.score ?? 0);
 
   const status = $derived.by(() => {
     if (!view || !mySide || view.phase !== "clue") return null;
@@ -175,21 +173,27 @@
       {#if teamError}<p class="error">{teamError}</p>{/if}
     {/if}
 
-    <div class="layout">
-      {#if view.phase === "final" && view.final}
-        <FinalRound {view} role="player" mine={mySide} act={actFinal} />
-      {:else}
-        <Board {view} />
-      {/if}
-      <aside class="panel">
-        <h3>Scores</h3>
-        <Scoreboard {view} mine={mySide} />
-      </aside>
-    </div>
-    {#if view.phase !== "final"}<p class="muted hint">Waiting for the host to pick a clue…</p>{/if}
+    {#if view.phase === "final" && view.final}
+      <FinalRound {view} role="player" mine={mySide} act={actFinal} />
+    {:else}
+      <!-- Between clues: the board and scores are on the big screen. -->
+      <section class="waiting panel">
+        {#if !view.started}
+          <span class="eyes" aria-hidden="true">🎉</span>
+          <h2>You're in!</h2>
+          <p class="muted">Waiting for the host to start the game. Your buzzer pops up here when a clue opens.</p>
+        {:else}
+          <span class="eyes" aria-hidden="true">👀</span>
+          <h2>Eyes on the big screen</h2>
+          <p class="muted">Waiting for the host to pick a clue. Your buzzer pops up here.</p>
+        {/if}
+        <div class="my-score">
+          <span class="muted">{isTeams ? myTeam?.name ?? "Your team" : "Your score"}</span>
+          <strong class:neg={myScore < 0}>{myScore}</strong>
+        </div>
+      </section>
+    {/if}
   </main>
-
-  <MusicToggle theme={view.options.theme} ducked={view.phase === "clue"} />
 
   {#if view.active}
     {#key view.active.clueId}
@@ -239,23 +243,38 @@
     text-transform: uppercase;
     color: var(--mint);
   }
-  .layout {
+  .play {
+    max-width: 640px;
+  }
+  .waiting {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 260px;
-    gap: 1rem;
-    align-items: start;
-  }
-  aside {
-    display: grid;
-    gap: 0.75rem;
-  }
-  @media (max-width: 860px) {
-    .layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .hint {
+    gap: 0.6rem;
+    justify-items: center;
     text-align: center;
+    padding: clamp(1.5rem, 6vw, 3rem) 1.25rem;
+  }
+  .waiting h2,
+  .waiting p {
+    margin: 0;
+  }
+  .eyes {
+    font-size: 2.6rem;
+  }
+  .my-score {
+    display: grid;
+    gap: 0.2rem;
+    margin-top: 0.75rem;
+    padding: 0.75rem 1.5rem;
+    border-radius: 14px;
+    background: var(--surface-2);
+  }
+  .my-score strong {
+    font-family: var(--display);
+    font-size: 2.4rem;
+    color: var(--mint);
+  }
+  .my-score strong.neg {
+    color: var(--danger);
   }
   .team-bar {
     display: flex;

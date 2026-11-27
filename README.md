@@ -25,7 +25,7 @@ Home → **Create or edit boards** (or go to `/boards`). Boards have 1–8 categ
 
 Edits apply to new games. A game that's already running keeps the version of the board it started with.
 
-**Admin key.** Routes marked **admin** below need an `x-admin-key` header matching `ADMIN_KEY` from `.env`; the editor asks for it once and remembers it in that browser. This keeps the board editor (and every answer) away from players on a public link. Generate a key with `openssl rand -base64 24`. If `ADMIN_KEY` is empty, those routes are open, which is fine for local-only use.
+**Open editing.** The board editor and board API have no password: anyone who can reach the server can read full boards (answers included) and create, edit or delete them. Keep that in mind before sharing a public link.
 
 ## Writing boards with Claude Desktop
 
@@ -59,7 +59,7 @@ The tool descriptions carry the clue-writing rules: short answers that are easy 
 
 Then ask: *"Make a Trivia Grid board about 80s movies for family night, medium difficulty."* Claude writes it, saves it, and replies with the editor link.
 
-The server reads `ADMIN_KEY` from this repo's `.env`, so the key doesn't need copying anywhere. Optional `env` settings in the config: `TRIVIA_GRID_URL` (default `http://localhost:3000`) and `TRIVIA_GRID_ADMIN_KEY` (overrides `.env`). The app must be running for the tools to work.
+Optional `env` setting in the config: `TRIVIA_GRID_URL` (default `http://localhost:3000`). The app must be running for the tools to work.
 
 ## Letting players join from other devices
 
@@ -95,6 +95,18 @@ If another Postgres is already installed on your machine and listening on `local
 
 `npm run db:reset` wipes the database volume and re-seeds it.
 
+## Three screens
+
+| Screen | Address | Who uses it | Shows |
+|---|---|---|---|
+| Host | `/host/CODE` | The person running the game | Board, answers, buzz queue, controls, settings |
+| Player | `/play/CODE` | Everyone's phone | Just their buzzer and the question (plus final-round wager/answer forms) |
+| Big screen | `/screen/CODE` | A TV or projector | Join QR in the lobby, then the board, the open question, who's answering, the timer and the scores |
+
+Open the big screen from the host's **📺 Open big screen** link and drag that tab to the TV. It needs only the game code, never receives an answer before the host reveals it, and always shows the question (even with **Hide questions** on, which only affects phones). Background music lives on the host and big screen.
+
+**Lobby and Start game.** A new game waits in a lobby: players join (and pick teams), and the big screen shows a large QR code and who's in. The host presses **▶ Start game** to begin; until then no clue can be opened and the mode and teams can still change.
+
 ## How a round plays
 
 | Step | Host screen | Player screens |
@@ -107,7 +119,9 @@ If another Postgres is already installed on your machine and listening on `local
 
 The host can also nudge scores ±100 and reset the board.
 
-**Clue timer.** While a clue is open the host can press **⏱ Start timer**. Everyone sees the same countdown; when it hits zero the buzzers close ("Time's up!"). **Restart timer** starts it again and reopens the buzzers; **Stop timer** cancels it. The length (5–60 seconds, default 10) is under **Options** in the host panel.
+**Wrong answers on the big screen.** When the host marks an answer wrong, the big screen shakes the clue card, flashes red and shows "✗ Wrong! *name* −*points*" (no shake for anyone with reduced motion turned on).
+
+**Clue timer.** While a clue is open the host can press **⏱ Start timer**. After a wrong answer it restarts by itself, so the next player or team has a fresh countdown. The **Clue timer** switch under **Options** turns it off entirely (no Start timer button, no automatic restart). Everyone sees the same countdown; when it hits zero the buzzers close ("Time's up!"). **Restart timer** starts it again and reopens the buzzers; **Stop timer** cancels it. The length (5–60 seconds, default 10) is under **Options** in the host panel.
 
 **Hide questions (buzzer-only mode).** Turn on **Hide questions** under **Options** and players' screens show only the category, value, countdown and a big buzzer ("Listen to the host"). The host reads each clue aloud; players see the question and answer once it's revealed. It can be switched on or off at any time, and only affects regular clues: the final round still shows its question, since players type an answer.
 
@@ -178,16 +192,16 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 | GET | `/api/health` | | Checks DB connectivity |
 | GET | `/api/boards` | | List boards |
 | GET | `/api/public-url` | | Public join address (tunnel or `PUBLIC_URL`), or null |
-| GET | `/api/admin/check` | | 200 if the admin key is valid (or not required) |
-| GET | `/api/boards/:id` | | Full board incl. answers · **admin** |
-| POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board · **admin** |
-| PUT | `/api/boards/:id` | same as POST | Replace a board's content · **admin** |
-| DELETE | `/api/boards/:id` | | Delete a board and its past games · **admin** |
+| GET | `/api/boards/:id` | | Full board incl. answers |
+| POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board |
+| PUT | `/api/boards/:id` | same as POST | Replace a board's content |
+| DELETE | `/api/boards/:id` | | Delete a board and its past games |
 | POST | `/api/games` | `{ boardId, mode?: "single" \| "teams", teamCount?: 2-8, theme? }` | Returns `{ code, hostKey }` |
 
 ### Socket events
 
-Host: `host:join {code, hostKey}`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, theme?}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
+Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, theme?}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
+Big screen: `screen:join {code}`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
@@ -196,7 +210,7 @@ Server → client: `state` (a `GameView`, different for host and players)
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (rules: buzzing, teams, final round), boards.ts, db.ts, migrate.ts
-client/src/       views/{Home,Host,Play,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope,AdminKeyPrompt}.svelte, lib/{themes,music}.ts
+client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
 mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app

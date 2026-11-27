@@ -16,6 +16,7 @@ const teamName = z.string().trim().min(1).max(30);
 
 const hostRoom = (c: string) => `game:${c}:host`;
 const playerRoom = (c: string) => `game:${c}:players`;
+const screenRoom = (c: string) => `game:${c}:screen`;
 
 /**
  * Host and players share one Socket.IO server but sit in separate rooms, so
@@ -26,6 +27,7 @@ const playerRoom = (c: string) => `game:${c}:players`;
 export function registerRealtime(io: Server) {
   const broadcast = (g: game.GameState) => {
     io.to(hostRoom(g.code)).emit("state", game.viewFor(g, "host"));
+    io.to(screenRoom(g.code)).emit("state", game.viewFor(g, "screen"));
     // The room's member list is read synchronously so updates go out in order.
     const ids = io.sockets.adapter.rooms.get(playerRoom(g.code)) ?? new Set<string>();
     const views = new Map<string, ReturnType<typeof game.viewFor>>();
@@ -42,6 +44,16 @@ export function registerRealtime(io: Server) {
     }
   };
 
+  /**
+   * When a clue timer runs out, close the buzzers and tell everyone. Ignored if
+   * the timer was stopped or restarted in the meantime (expireTimer checks).
+   */
+  const scheduleTimer = (g: game.GameState, endsAt: number) => {
+    setTimeout(() => {
+      if (game.expireTimer(g, endsAt)) broadcast(g);
+    }, endsAt - Date.now());
+  };
+
   io.on("connection", (socket: Socket) => {
     const data = socket.data as SocketData;
 
@@ -51,8 +63,13 @@ export function registerRealtime(io: Server) {
       schema: T,
       handler: (input: z.infer<T>, ack: Ack) => Promise<void> | void,
     ) => {
-      socket.on(event, async (raw: unknown, maybeAck?: unknown) => {
-        const ack: Ack = typeof maybeAck === "function" ? (maybeAck as Ack) : () => {};
+      socket.on(event, async (...args: unknown[]) => {
+        // emit(event, data, ack) puts the reply callback last; emit(event, ack)
+        // with no data puts it first. Take the callback from wherever it is,
+        // so a client that sends no data still gets an answer.
+        const last = args[args.length - 1];
+        const ack: Ack = typeof last === "function" ? (last as Ack) : () => {};
+        const raw = typeof args[0] === "function" ? undefined : args[0];
         const parsed = schema.safeParse(raw ?? {});
         if (!parsed.success) return ack({ ok: false, error: "Invalid request" });
         try {
@@ -104,6 +121,17 @@ export function registerRealtime(io: Server) {
       socket.emit("state", game.viewFor(g, "host"));
     });
 
+    // The big screen needs only the game code: it shows what players may see
+    // (never an answer before it's revealed), plus the question text.
+    on("screen:join", z.object({ code }), async ({ code }, ack) => {
+      const g = await game.getGame(code);
+      if (!g) return ack({ ok: false, error: "No game with that code" });
+      Object.assign(data, { code, role: "screen" });
+      await socket.join(screenRoom(code));
+      ack({ ok: true });
+      socket.emit("state", game.viewFor(g, "screen"));
+    });
+
     on("player:join", playerJoin, async ({ code, name, playerId }, ack) => {
       const g = await game.getGame(code);
       if (!g) return ack({ ok: false, error: "No game with that code" });
@@ -136,9 +164,15 @@ export function registerRealtime(io: Server) {
       game.submitFinalResponse(g, id, response),
     );
 
+    // ---- host: lobby
+    onHost("host:start-game", z.object({}), (g) => game.startGame(g));
+
     // ---- host: clues and scores
     onHost("host:open", z.object({ clueId: z.number().int() }), (g, { clueId }) => game.openClue(g, clueId));
-    onHost("host:judge", z.object({ correct: z.boolean() }), (g, { correct }) => game.judge(g, correct));
+    onHost("host:judge", z.object({ correct: z.boolean() }), (g, { correct }) => {
+      const endsAt = game.judge(g, correct);
+      if (endsAt !== null) scheduleTimer(g, endsAt);
+    });
     onHost("host:reveal", z.object({}), (g) => game.revealAnswer(g));
     onHost("host:close", z.object({}), (g) => game.closeClue(g));
     onHost("host:reset", z.object({}), (g) => game.resetBoard(g));
@@ -149,14 +183,7 @@ export function registerRealtime(io: Server) {
     );
 
     // ---- host: clue timer and options
-    onHost("host:timer-start", z.object({}), (g) => {
-      const endsAt = game.startTimer(g);
-      // When time's up, close the buzzers (unless the timer was stopped or
-      // restarted in the meantime; expireTimer checks that).
-      setTimeout(() => {
-        if (game.expireTimer(g, endsAt)) broadcast(g);
-      }, endsAt - Date.now());
-    });
+    onHost("host:timer-start", z.object({}), (g) => scheduleTimer(g, game.startTimer(g)));
     onHost("host:timer-stop", z.object({}), (g) => game.stopTimer(g));
     onHost(
       "host:set-options",

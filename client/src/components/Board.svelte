@@ -5,14 +5,17 @@
     view: GameView;
     /** Only the host passes this; players see a read-only board. */
     onPick?: (clueId: number) => void;
+    /** Stretch to fill the parent's height (big screen) instead of fixed tile shapes. */
+    fit?: boolean;
   };
-  let { view, onPick }: Props = $props();
+  let { view, onPick, fit = false }: Props = $props();
 
   const rows = $derived(Math.max(0, ...view.categories.map((c) => c.clues.length)));
 </script>
 
 <div
   class="board"
+  class:fit
   style:--cols={view.categories.length}
   style:--rows={rows}
 >
@@ -73,6 +76,23 @@
     background: none;
     aspect-ratio: 16 / 10;
     border-radius: var(--radius);
+  }
+  /* Big screen: rows share the available height, so the whole board fits on the TV. */
+  .board.fit {
+    height: 100%;
+    grid-template-rows: auto repeat(var(--rows), minmax(0, 1fr));
+  }
+  .fit .tile {
+    aspect-ratio: auto;
+    min-height: 0;
+  }
+  .fit .front {
+    font-size: clamp(1.2rem, 4.5vh, 3.4rem);
+  }
+  .fit .category {
+    min-height: 0;
+    font-size: clamp(0.8rem, 1.9vh, 1.3rem);
+    padding: 0.7rem 0.5rem;
   }
   .tile:disabled {
     opacity: 1;

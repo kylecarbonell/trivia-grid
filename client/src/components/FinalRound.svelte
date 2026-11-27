@@ -6,7 +6,8 @@
 
   type Props = {
     view: GameView;
-    role: "host" | "player";
+    /** screen: the shared big screen, view-only. */
+    role: "host" | "player" | "screen";
     /** Players only: the contestant this device plays for (their own id, or their team's). */
     mine?: string | null;
     /** Sends a socket event; resolves to an error message, or null on success. */
@@ -16,6 +17,7 @@
 
   const final = $derived(view.final!);
   const isHost = $derived(role === "host");
+  const isScreen = $derived(role === "screen");
   const isTeams = $derived(view.mode === "teams");
   const contestants = $derived(new Map(view.contestants.map((c) => [c.id, c])));
   const mine = $derived(final.participants.find((p) => p.contestantId === mySide));
@@ -162,6 +164,15 @@
         </div>
         {#if entered_?.wager !== undefined}<p class="ok">Wager locked in: {entered_.wager}{byline(entered_.wagerBy)}</p>{/if}
       </form>
+    {:else if isScreen}
+      <div class="panel controls screen-progress">
+        <h3>Placing wagers… {wageredCount} of {final.participants.length} in</h3>
+        <ul class="people">
+          {#each final.participants as p (p.contestantId)}
+            <li><span>{p.name}</span><span class:done={p.wagered}>{p.wagered ? "✓ locked in" : "thinking…"}</span></li>
+          {/each}
+        </ul>
+      </div>
     {:else}
       <p class="panel muted center">{isTeams ? "Your team needs" : "You need"} points to play the final round. Watch along!</p>
     {/if}
@@ -196,6 +207,15 @@
           <p class="ok">Saved: "{entered_.response}"{byline(entered_.responseBy)}. {isTeams ? "Anyone on the team" : "You"} can change it until time runs out.</p>
         {/if}
       </form>
+    {:else if isScreen}
+      <div class="panel controls screen-progress">
+        <h3>{isTeams ? "Teams are" : "Players are"} writing their answers… {answeredCount} of {final.participants.length} in</h3>
+        <ul class="people">
+          {#each final.participants as p (p.contestantId)}
+            <li><span>{p.name}</span><span class:done={p.answered}>{p.answered ? "✓ answered" : "typing…"}</span></li>
+          {/each}
+        </ul>
+      </div>
     {:else}
       <p class="panel muted center">{isTeams ? "Teams are" : "Players are"} writing their answers…</p>
     {/if}
@@ -415,6 +435,9 @@
     padding: 0.35rem 0.75rem;
     font-size: 0.85rem;
     border-radius: 999px;
+  }
+  .screen-progress {
+    font-size: clamp(1rem, 1.5vw, 1.4rem);
   }
   .people {
     list-style: none;

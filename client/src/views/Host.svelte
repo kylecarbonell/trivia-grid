@@ -85,6 +85,11 @@
   const nameOf = (id: string) => view?.contestants.find((c) => c.id === id)?.name ?? "?";
   const answering = $derived(view?.buzzOrder[0]);
   const waiting = $derived(view ? view.buzzOrder.slice(1).map(nameOf) : []);
+  const unteamed = $derived(
+    view && view.mode === "teams"
+      ? view.players.filter((p) => !p.teamId || !view!.contestants.some((c) => c.id === p.teamId)).length
+      : 0,
+  );
   const hasPoints = $derived(!!view && view.contestants.some((c) => c.score > 0));
 
   onMount(() => {
@@ -158,6 +163,7 @@
         {#if qrHidden}
           <span>Code <span class="code">{code}</span></span>
           <button class="ghost small-btn" onclick={() => setQrHidden(false)} aria-expanded="false">Show QR</button>
+          <a class="screen-btn" href={`/screen/${code}`} target="_blank" rel="noreferrer">📺 Big screen</a>
         {:else}
           {#if qrSvg}
             <button class="qr" onclick={() => (qrOpen = true)} aria-label="Show large QR code for players">
@@ -170,6 +176,7 @@
           <span>Code <span class="code">{code}</span></span>
           <button class="ghost" onclick={copyLink}>Copy link</button>
           <button class="ghost small-btn" onclick={() => setQrHidden(true)} aria-expanded="true">Hide QR</button>
+          <a class="screen-btn" href={`/screen/${code}`} target="_blank" rel="noreferrer" title="Open the board, questions and scores for a TV or projector">📺 Open big screen</a>
         {/if}
       </div>
     </header>
@@ -182,13 +189,41 @@
       </p>
     {/if}
     {#if !connected}<p class="error">Reconnecting…</p>{/if}
+    {#if !view.started}
+      <!-- Lobby: players join and pick teams; nothing can be played yet. -->
+      <section class="lobby panel">
+        <div class="lobby-text">
+          <h2>Lobby</h2>
+          <p>
+            <strong>{view.players.length}</strong> {view.players.length === 1 ? "player has" : "players have"} joined{#if view.mode === "teams" && unteamed > 0}, <span class="warn-text">{unteamed} still picking a team</span>{/if}.
+          </p>
+          <p class="muted">
+            Put the big screen up on the TV so people can scan the QR code. Mode and teams can change until you start.
+          </p>
+        </div>
+        <div class="lobby-actions">
+          <button
+            class="start-btn"
+            disabled={view.players.length === 0}
+            title={view.players.length === 0 ? "Wait for at least one player to join" : ""}
+            onclick={() =>
+              (view!.mode !== "teams" || unteamed === 0 || confirm(`${unteamed} ${unteamed === 1 ? "player hasn't" : "players haven't"} picked a team yet and can't buzz until they do. Start anyway?`)) &&
+              act("host:start-game")}
+          >
+            ▶ Start game
+          </button>
+          <a class="screen-link" href={`/screen/${code}`} target="_blank" rel="noreferrer">📺 Open big screen</a>
+        </div>
+      </section>
+    {/if}
     {#if error && view.phase === "board"}<p class="error">{error}</p>{/if}
 
     <div class="layout">
       {#if view.phase === "final" && view.final}
         <FinalRound {view} role="host" act={actFinal} />
       {:else}
-        <Board {view} onPick={(clueId) => act("host:open", { clueId })} />
+        <!-- Tiles stay locked in the lobby. -->
+        <Board {view} onPick={view.started ? (clueId) => act("host:open", { clueId }) : undefined} />
       {/if}
       <aside>
         <div class="panel side">
@@ -244,14 +279,16 @@
             {/if}
             <p class="secret"><span class="muted">Answer (only you see this):</span> {view.active.answer}</p>
             {#if view.timer}<ClueTimerBar timer={view.timer} />{/if}
-            <div class="row">
-              {#if view.timer}
-                <button onclick={() => act("host:timer-start")}>↻ Restart timer</button>
-                <button class="ghost" onclick={() => act("host:timer-stop")}>Stop timer</button>
-              {:else}
-                <button class="timer-btn" onclick={() => act("host:timer-start")}>⏱ Start timer ({view.options.timerSeconds}s)</button>
-              {/if}
-            </div>
+            {#if view.options.timerSeconds > 0}
+              <div class="row">
+                {#if view.timer}
+                  <button onclick={() => act("host:timer-start")}>↻ Restart timer</button>
+                  <button class="ghost" onclick={() => act("host:timer-stop")}>Stop timer</button>
+                {:else}
+                  <button class="timer-btn" onclick={() => act("host:timer-start")}>⏱ Start timer ({view.options.timerSeconds}s)</button>
+                {/if}
+              </div>
+            {/if}
             {#if answering}
               <p class="buzzed">
                 <strong>{nameOf(answering)}</strong> buzzed in
@@ -312,6 +349,56 @@
   }
   .join.compact {
     padding: 0.5rem 0.75rem;
+  }
+  .lobby {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border-color: var(--mint);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--mint) 10%, transparent), transparent 60%), var(--surface);
+  }
+  .lobby-text {
+    display: grid;
+    gap: 0.3rem;
+  }
+  .lobby-text p {
+    margin: 0;
+  }
+  .warn-text {
+    color: var(--accent);
+  }
+  .lobby-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .start-btn {
+    padding: 0.85rem 1.6rem;
+    font-size: 1.15rem;
+    font-family: var(--display);
+    background: var(--special);
+    color: var(--special-ink);
+  }
+  .start-btn:disabled {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .screen-link {
+    color: var(--mint);
+    font-weight: 600;
+  }
+  /* Opens /screen/CODE in a new tab: drag it to the TV or projector. */
+  .screen-btn {
+    padding: 0.45rem 0.85rem;
+    border-radius: 10px;
+    background: var(--special);
+    color: var(--special-ink);
+    font-weight: 600;
+    font-size: 0.9rem;
+    text-decoration: none;
   }
   .small-btn {
     padding: 0.35rem 0.7rem;

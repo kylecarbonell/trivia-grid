@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { flip } from "svelte/animate";
-  import AdminKeyPrompt from "../components/AdminKeyPrompt.svelte";
   import ClueCard from "../components/ClueCard.svelte";
-  import { adminFetch, NeedsAdminKey } from "../lib/adminApi";
+  import { apiFetch } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
   import type { ActiveClue, BoardFull, Phase } from "../lib/types";
 
@@ -31,7 +30,6 @@
   // Final round clue: all three blank means "no final round".
   let final = $state({ category: "", question: "", answer: "" });
   let loading = $state(true);
-  let locked = $state(false);
   let saving = $state(false);
   let error = $state("");
   let saved = $state(false);
@@ -45,14 +43,12 @@
     loading = true;
     error = "";
     try {
-      await adminFetch("/api/admin/check");
-      locked = false;
       if (id === undefined) {
         title = "";
         categories = Array.from({ length: 5 }, newCategory);
         final = { category: "", question: "", answer: "" };
       } else {
-        const board = await adminFetch<BoardFull>(`/api/boards/${id}`);
+        const board = await apiFetch<BoardFull>(`/api/boards/${id}`);
         title = board.title;
         final = board.final ? { ...board.final } : { category: "", question: "", answer: "" };
         categories = board.categories.map((c) => ({
@@ -63,8 +59,7 @@
       }
       dirty = false;
     } catch (err) {
-      if (err instanceof NeedsAdminKey) locked = true;
-      else error = err instanceof Error ? err.message : "Couldn't load board";
+      error = err instanceof Error ? err.message : "Couldn't load board";
     } finally {
       loading = false;
     }
@@ -197,17 +192,16 @@
     });
     try {
       if (id === undefined) {
-        const res = await adminFetch<{ id: number }>("/api/boards", { method: "POST", body });
+        const res = await apiFetch<{ id: number }>("/api/boards", { method: "POST", body });
         dirty = false;
         navigate(`/boards/${res.id}`);
         return;
       }
-      await adminFetch(`/api/boards/${id}`, { method: "PUT", body });
+      await apiFetch(`/api/boards/${id}`, { method: "PUT", body });
       dirty = false;
       saved = true;
     } catch (err) {
-      if (err instanceof NeedsAdminKey) locked = true;
-      else error = err instanceof Error ? err.message : "Couldn't save board";
+      error = err instanceof Error ? err.message : "Couldn't save board";
     } finally {
       saving = false;
     }
@@ -219,9 +213,7 @@
   }
 </script>
 
-{#if locked}
-  <main class="page"><AdminKeyPrompt onUnlocked={load} /></main>
-{:else if loading}
+{#if loading}
   <main class="page"><p class="muted">Loading…</p></main>
 {:else}
   <main class="page editor">

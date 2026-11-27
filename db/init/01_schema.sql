@@ -40,6 +40,8 @@ CREATE TABLE games (
   hide_questions BOOLEAN NOT NULL DEFAULT false,
   timer_seconds  INT NOT NULL DEFAULT 10,
   theme          TEXT NOT NULL DEFAULT 'classic',
+  -- false while players are joining (lobby); true once the host presses Start game
+  started        BOOLEAN NOT NULL DEFAULT false,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

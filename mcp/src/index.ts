@@ -10,30 +10,13 @@
  * Runs over stdio. Never write to stdout except through the MCP transport —
  * log with console.error instead.
  */
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
 // ---------------------------------------------------------------- config
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repoEnvFile = path.resolve(here, "../../.env");
-
-/** Read one KEY=value line from the repo's .env, so the admin key never has to be copied anywhere. */
-function readRepoEnv(key: string): string | undefined {
-  if (!existsSync(repoEnvFile)) return undefined;
-  for (const line of readFileSync(repoEnvFile, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && m[1] === key) return m[2].replace(/^["']|["']$/g, "") || undefined;
-  }
-  return undefined;
-}
-
 const BASE_URL = (process.env.TRIVIA_GRID_URL ?? "http://localhost:3000").replace(/\/+$/, "");
-const ADMIN_KEY = process.env.TRIVIA_GRID_ADMIN_KEY ?? readRepoEnv("ADMIN_KEY") ?? "";
 
 // ---------------------------------------------------------------- API client
 
@@ -44,18 +27,13 @@ async function api<T>(method: string, pathname: string, body?: unknown): Promise
   try {
     res = await fetch(`${BASE_URL}/api${pathname}`, {
       method,
-      headers: { "content-type": "application/json", "x-admin-key": ADMIN_KEY },
+      headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
     throw new ApiError(
       `Couldn't reach Trivia Grid at ${BASE_URL}. Is it running? (cd ~/trivia-grid && docker compose up -d)`,
-    );
-  }
-  if (res.status === 401) {
-    throw new ApiError(
-      "Trivia Grid rejected the admin key. Set TRIVIA_GRID_ADMIN_KEY in the Claude Desktop config, or make sure ADMIN_KEY in trivia-grid/.env matches the running server.",
     );
   }
   if (res.status === 204) return undefined as T;
@@ -248,4 +226,4 @@ server.registerPrompt(
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
-console.error(`[trivia-grid-mcp] ready (API: ${BASE_URL}, admin key ${ADMIN_KEY ? "loaded" : "not set"})`);
+console.error(`[trivia-grid-mcp] ready (API: ${BASE_URL})`);

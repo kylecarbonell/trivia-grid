@@ -29,6 +29,9 @@ const MIGRATIONS = [
 
   // Visual theme chosen when the game is created.
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS theme TEXT NOT NULL DEFAULT 'classic'",
+
+  // Games wait in a lobby until the host presses Start game.
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS started BOOLEAN NOT NULL DEFAULT false",
 ];
 
 export async function migrate() {

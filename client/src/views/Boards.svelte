@@ -1,25 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import AdminKeyPrompt from "../components/AdminKeyPrompt.svelte";
-  import { adminFetch, NeedsAdminKey } from "../lib/adminApi";
+  import { apiFetch } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
   import type { BoardSummary } from "../lib/types";
 
   let boards = $state<BoardSummary[] | null>(null);
-  let locked = $state(false);
   let error = $state("");
 
   async function load() {
     error = "";
     try {
-      // Confirms the admin key first, so a locked server shows the prompt
-      // instead of a list you can't act on.
-      await adminFetch("/api/admin/check");
-      locked = false;
-      boards = await adminFetch<BoardSummary[]>("/api/boards");
+      boards = await apiFetch<BoardSummary[]>("/api/boards");
     } catch (err) {
-      if (err instanceof NeedsAdminKey) locked = true;
-      else error = err instanceof Error ? err.message : "Couldn't load boards";
+      error = err instanceof Error ? err.message : "Couldn't load boards";
     }
   }
   onMount(load);
@@ -27,11 +20,10 @@
   async function remove(b: BoardSummary) {
     if (!confirm(`Delete "${b.title}"? Games played on it are deleted too. This can't be undone.`)) return;
     try {
-      await adminFetch(`/api/boards/${b.id}`, { method: "DELETE" });
+      await apiFetch(`/api/boards/${b.id}`, { method: "DELETE" });
       boards = boards?.filter((x) => x.id !== b.id) ?? null;
     } catch (err) {
-      if (err instanceof NeedsAdminKey) locked = true;
-      else error = err instanceof Error ? err.message : "Couldn't delete board";
+      error = err instanceof Error ? err.message : "Couldn't delete board";
     }
   }
 </script>
@@ -42,14 +34,10 @@
       <button class="ghost back" onclick={() => navigate("/")}>← Home</button>
       <h1>Boards</h1>
     </div>
-    {#if !locked}
-      <button class="primary" onclick={() => navigate("/boards/new")}>New board</button>
-    {/if}
+    <button class="primary" onclick={() => navigate("/boards/new")}>New board</button>
   </header>
 
-  {#if locked}
-    <AdminKeyPrompt onUnlocked={load} />
-  {:else if error}
+  {#if error}
     <p class="error">{error}</p>
   {:else if !boards}
     <p class="muted">Loading…</p>

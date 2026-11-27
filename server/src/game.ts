@@ -64,9 +64,14 @@ export type GameState = {
   options: GameOptionsView;
   /** Host's countdown for the open clue. */
   timer: { endsAt: number; durationMs: number; expired: boolean } | null;
+  /** The host pressed Start game (before that, everyone's in the lobby). */
+  started: boolean;
+  /** Most recent wrong answer, for the big screen's feedback. */
+  lastWrong: { seq: number; contestantId: string; name: string; value: number } | null;
 };
 
-export const TIMER_CHOICES = [5, 10, 15, 20, 30, 45, 60] as const;
+/** Clue timer lengths in seconds; 0 means no timer (the host's Start timer button is hidden). */
+export const TIMER_CHOICES = [0, 5, 10, 15, 20, 30, 45, 60] as const;
 /** Must match the ids in client/src/lib/themes.ts. */
 export const THEME_IDS = [
   "classic",
@@ -173,6 +178,8 @@ function freshState(id: number, code: string, hostKeyHash: string, board: Board,
     writes: Promise.resolve(),
     options: { hideQuestions: false, timerSeconds: 10, theme: "classic" },
     timer: null,
+    started: false,
+    lastWrong: null,
   };
 }
 
@@ -196,8 +203,9 @@ async function loadGame(code: string): Promise<GameState | null> {
     hide_questions: boolean;
     timer_seconds: number;
     theme: string;
+    started: boolean;
   }>(
-    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, theme FROM games WHERE code = $1",
+    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, theme, started FROM games WHERE code = $1",
     [code],
   );
   const row = rows[0];
@@ -207,6 +215,7 @@ async function loadGame(code: string): Promise<GameState | null> {
 
   const state = freshState(row.id, code, row.host_key_hash, board, row.mode === "teams" ? "teams" : "single");
   state.options = { hideQuestions: row.hide_questions, timerSeconds: row.timer_seconds, theme: row.theme };
+  state.started = row.started;
   const teams = await pool.query<Team>(
     "SELECT id, name, score, position FROM game_teams WHERE game_id = $1 ORDER BY position",
     [row.id],
@@ -244,8 +253,22 @@ function findClue(game: GameState, clueId: number): { clue: Clue; categoryTitle:
 }
 
 /** Mode and teams are locked once the first clue has been opened. */
+/**
+ * Whether the host has started the game. Before that it's a lobby: players
+ * join and pick teams, the big screen shows the join QR, and no clue can be
+ * opened. Mode and teams lock once it starts. (Games from before the Start
+ * button existed count as started once a clue has been played.)
+ */
 export function hasStarted(game: GameState): boolean {
-  return game.used.size > 0 || game.phase !== "board";
+  return game.started || game.used.size > 0 || game.phase !== "board";
+}
+
+/** Host: leave the lobby and begin play. */
+export async function startGame(game: GameState) {
+  if (hasStarted(game)) throw new GameError("The game has already started");
+  if (game.players.size === 0) throw new GameError("Wait for at least one player to join");
+  game.started = true;
+  await write(game, "start game", "UPDATE games SET started = true WHERE id = $1", [game.id]);
 }
 
 // ---------------------------------------------------------------- contestants
@@ -314,7 +337,8 @@ export function viewFor(game: GameState, role: Role, viewerId?: string): GameVie
   const found = game.activeClueId === null ? null : findClue(game, game.activeClueId);
   const showAnswer = role === "host" || game.phase === "answer";
   // Buzzer-only mode: players don't get the clue text until the answer is revealed.
-  const showQuestion = role === "host" || !game.options.hideQuestions || game.phase === "answer";
+  // The big screen always shows the question: "hide questions" only affects phones.
+  const showQuestion = role !== "player" || !game.options.hideQuestions || game.phase === "answer";
   const viewerContestant = viewerId ? contestantOf(game, viewerId) : null;
   return {
     code: game.code,
@@ -353,6 +377,7 @@ export function viewFor(game: GameState, role: Role, viewerId?: string): GameVie
         }
       : null,
     options: { ...game.options },
+    lastWrong: game.lastWrong,
     hasFinal: !!game.board.final,
     final: game.phase === "final" ? finalViewFor(game, role, viewerContestant) : null,
     ...(role === "player" && viewerId ? { you: { playerId: viewerId, contestantId: viewerContestant } } : {}),
@@ -545,6 +570,7 @@ export function setPlayerTeam(game: GameState, playerId: string, teamId: string)
 // ---------------------------------------------------------------- host actions
 
 export function openClue(game: GameState, clueId: number) {
+  if (!hasStarted(game)) throw new GameError("Press Start game first");
   if (game.phase !== "board") throw new GameError("Close the current clue first");
   if (!findClue(game, clueId)) throw new GameError("Unknown clue");
   if (game.used.has(clueId)) throw new GameError("That clue was already played");
@@ -558,7 +584,13 @@ export function openClue(game: GameState, clueId: number) {
 }
 
 /** Judge the contestant at the front of the buzz queue. */
-export function judge(game: GameState, correct: boolean) {
+/**
+ * Judge the contestant at the front of the buzz queue. After a wrong answer
+ * the clue timer restarts automatically (unless it's turned off), giving the
+ * next in line or everyone else a fresh countdown. Returns the new timer's end
+ * time so the caller can schedule its expiry, or null if none was started.
+ */
+export function judge(game: GameState, correct: boolean): number | null {
   if (game.phase !== "clue" || game.activeClueId === null) throw new GameError("No clue is open");
   const contestantId = game.buzzOrder[0];
   if (!contestantId) throw new GameError("Nobody has buzzed in");
@@ -567,11 +599,19 @@ export function judge(game: GameState, correct: boolean) {
   if (correct) {
     addScore(game, contestantId, clue.value);
     revealAnswer(game);
-  } else {
-    addScore(game, contestantId, -clue.value);
-    game.locked.add(contestantId);
-    game.buzzOrder = game.buzzOrder.slice(1);
+    return null;
   }
+  addScore(game, contestantId, -clue.value);
+  game.locked.add(contestantId);
+  game.buzzOrder = game.buzzOrder.slice(1);
+  // Tells the big screen to show "wrong" feedback (seq changes every time).
+  game.lastWrong = {
+    seq: (game.lastWrong?.seq ?? 0) + 1,
+    contestantId,
+    name: contestantName(game, contestantId),
+    value: clue.value,
+  };
+  return game.options.timerSeconds > 0 ? startTimer(game) : null;
 }
 
 export function revealAnswer(game: GameState) {
@@ -624,6 +664,7 @@ export function resetBoard(game: GameState) {
  */
 export function startTimer(game: GameState): number {
   if (game.phase !== "clue") throw new GameError("Open a clue first");
+  if (game.options.timerSeconds === 0) throw new GameError("The clue timer is turned off in Options");
   const durationMs = game.options.timerSeconds * 1000;
   game.timer = { endsAt: Date.now() + durationMs, durationMs, expired: false };
   game.buzzersOpen = true;
@@ -655,6 +696,8 @@ export async function setOptions(game: GameState, changes: Partial<GameOptionsVi
     throw new GameError("Unknown theme");
   }
   game.options = { ...game.options, ...changes };
+  // Turning the timer off cancels one that's running.
+  if (game.options.timerSeconds === 0) game.timer = null;
   await write(
     game,
     "set options",

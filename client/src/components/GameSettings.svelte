@@ -17,8 +17,14 @@
   // Players can move between teams any time the board is showing.
   const canMove = $derived(view.phase === "board");
   const unassigned = $derived(view.players.filter((p) => !p.teamId || !teams.some((t) => t.id === p.teamId)));
-  // Must match TIMER_CHOICES on the server.
+  // Must match TIMER_CHOICES on the server (which also allows 0 = no timer).
   const TIMER_CHOICES = [5, 10, 15, 20, 30, 45, 60];
+  const timerOn = $derived(view.options.timerSeconds > 0);
+  // Length to go back to when the timer is switched on again.
+  let lastLength = $state(10);
+  $effect(() => {
+    if (view.options.timerSeconds > 0) lastLength = view.options.timerSeconds;
+  });
 
   async function run(event: string, payload?: object) {
     error = (await act(event, payload)) ?? "";
@@ -166,15 +172,33 @@
       {#each THEMES as t (t.id)}<option value={t.id}>{t.icon} {t.name}</option>{/each}
     </select>
   </label>
-  <label class="timer-len">
-    <span>Clue timer</span>
-    <select
-      value={view.options.timerSeconds}
-      onchange={(e) => run("host:set-options", { timerSeconds: Number(e.currentTarget.value) })}
-    >
-      {#each TIMER_CHOICES as s (s)}<option value={s}>{s} seconds</option>{/each}
-    </select>
+  <label class="toggle">
+    <input
+      type="checkbox"
+      role="switch"
+      checked={timerOn}
+      onchange={(e) => run("host:set-options", { timerSeconds: e.currentTarget.checked ? lastLength : 0 })}
+    />
+    <span>
+      <strong>Clue timer</strong>
+      <small class="muted">
+        {timerOn
+          ? "Adds a Start timer button to each clue; buzzers close when it runs out."
+          : "No timer: the Start timer button is hidden and buzzers stay open until you move on."}
+      </small>
+    </span>
   </label>
+  {#if timerOn}
+    <label class="timer-len">
+      <span>Timer length</span>
+      <select
+        value={view.options.timerSeconds}
+        onchange={(e) => run("host:set-options", { timerSeconds: Number(e.currentTarget.value) })}
+      >
+        {#each TIMER_CHOICES as s (s)}<option value={s}>{s} seconds</option>{/each}
+      </select>
+    </label>
+  {/if}
 
   {#if error}<p class="error small">{error}</p>{/if}
 </section>

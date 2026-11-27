@@ -1,6 +1,6 @@
 // Mirrors server/src/types.ts — the shape of what the server broadcasts.
 
-export type Role = "host" | "player";
+export type Role = "host" | "player" | "screen";
 export type Mode = "single" | "teams";
 export type Phase = "board" | "clue" | "answer" | "final";
 export type FinalStage = "wager" | "answer" | "reveal" | "done";
@@ -84,6 +84,8 @@ export type GameView = {
   hasFinal: boolean;
   final: FinalView | null;
   you?: { playerId: string; contestantId: string | null };
+  /** Most recent wrong answer; `seq` goes up each time. */
+  lastWrong: { seq: number; contestantId: string; name: string; value: number } | null;
 };
 
 export type BoardSummary = { id: number; title: string; categories: number; hasFinal?: boolean };

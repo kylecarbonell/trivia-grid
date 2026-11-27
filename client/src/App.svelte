@@ -5,10 +5,11 @@
   import Home from "./views/Home.svelte";
   import Host from "./views/Host.svelte";
   import Play from "./views/Play.svelte";
+  import Screen from "./views/Screen.svelte";
 
   const match = $derived.by(() => {
-    const m = route.path.match(/^\/(host|play)\/([A-Za-z]{4})\/?$/);
-    return m ? { view: m[1] as "host" | "play", code: m[2].toUpperCase() } : null;
+    const m = route.path.match(/^\/(host|play|screen)\/([A-Za-z]{4})\/?$/);
+    return m ? { view: m[1] as "host" | "play" | "screen", code: m[2].toUpperCase() } : null;
   });
   const boardRoute = $derived.by(() => {
     if (/^\/boards\/?$/.test(route.path)) return { view: "list" as const };
@@ -26,6 +27,8 @@
   {#key match.code}<Host code={match.code} />{/key}
 {:else if match?.view === "play"}
   {#key match.code}<Play code={match.code} />{/key}
+{:else if match?.view === "screen"}
+  {#key match.code}<Screen code={match.code} />{/key}
 {:else}
   <Home />
 {/if}

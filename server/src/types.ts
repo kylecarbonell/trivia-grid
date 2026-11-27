@@ -24,7 +24,8 @@ export type Board = {
   final: FinalClue | null;
 };
 
-export type Role = "host" | "player";
+/** host: runs the game · player: a phone with a buzzer · screen: the shared big-screen display */
+export type Role = "host" | "player" | "screen";
 
 /** single: everyone plays for themselves · teams: players share a team buzzer and score */
 export type Mode = "single" | "teams";
@@ -33,7 +34,7 @@ export type Mode = "single" | "teams";
 export type GameOptionsView = {
   /** Players see only the category, value and buzzer; the host reads clues aloud. */
   hideQuestions: boolean;
-  /** Length of the host's clue timer. */
+  /** Length of the host's clue timer in seconds; 0 = no timer. */
   timerSeconds: number;
   /** Visual theme id (see client/src/lib/themes.ts). */
   theme: string;
@@ -154,6 +155,8 @@ export type GameView = {
   hasFinal: boolean;
   /** Present while phase is "final". */
   final: FinalView | null;
+  /** Most recent wrong answer; `seq` goes up each time, so screens can react once. */
+  lastWrong: { seq: number; contestantId: string; name: string; value: number } | null;
   /** Players only: who this view was made for. */
   you?: { playerId: string; contestantId: string | null };
 };

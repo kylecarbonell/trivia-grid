@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { boardInput, createBoard, deleteBoard, listBoards, loadBoard, updateBoard } from "./boards.js";
@@ -44,28 +43,11 @@ api.get("/boards", async (_req, res) => {
   res.json(await listBoards());
 });
 
-/**
- * Board authoring is protected by ADMIN_KEY when it's set, because full boards
- * include every answer (a player could look them up mid-game) and edits are
- * destructive. With no ADMIN_KEY (local dev) these routes are open.
- */
-function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  const expected = process.env.ADMIN_KEY;
-  if (!expected) return next();
-  const given = req.get("x-admin-key") ?? "";
-  const a = createHash("sha256").update(given).digest();
-  const b = createHash("sha256").update(expected).digest();
-  if (!timingSafeEqual(a, b)) return void res.status(401).json({ error: "Admin key required" });
-  next();
-}
-
+// Board authoring routes are open: anyone who can reach the server can read
+// full boards (answers included) and create, edit or delete them.
 const boardId = z.coerce.number().int().positive();
 
-api.get("/admin/check", requireAdmin, (_req, res) => {
-  res.json({ ok: true, keyRequired: !!process.env.ADMIN_KEY });
-});
-
-api.get("/boards/:id", requireAdmin, async (req, res) => {
+api.get("/boards/:id", async (req, res) => {
   const id = boardId.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: "Invalid board id" });
   const board = await loadBoard(id.data);
@@ -73,14 +55,14 @@ api.get("/boards/:id", requireAdmin, async (req, res) => {
   res.json(board);
 });
 
-api.post("/boards", requireAdmin, async (req, res) => {
+api.post("/boards", async (req, res) => {
   const parsed = boardInput.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "Invalid board", details: parsed.error.flatten() });
   const id = await createBoard(parsed.data);
   res.status(201).json({ id });
 });
 
-api.put("/boards/:id", requireAdmin, async (req, res) => {
+api.put("/boards/:id", async (req, res) => {
   const id = boardId.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: "Invalid board id" });
   const parsed = boardInput.safeParse(req.body);
@@ -89,7 +71,7 @@ api.put("/boards/:id", requireAdmin, async (req, res) => {
   res.json({ id: id.data });
 });
 
-api.delete("/boards/:id", requireAdmin, async (req, res) => {
+api.delete("/boards/:id", async (req, res) => {
   const id = boardId.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: "Invalid board id" });
   if (!(await deleteBoard(id.data))) return void res.status(404).json({ error: "Board not found" });

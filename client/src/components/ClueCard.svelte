@@ -8,8 +8,12 @@
     phase: Phase;
     /** Controls rendered under the card (host buttons, player buzzer). */
     children?: Snippet;
+    /** Bigger card and text for the shared big screen. */
+    large?: boolean;
+    /** Shake the card (a wrong answer). */
+    shake?: boolean;
   };
-  let { active, phase, children }: Props = $props();
+  let { active, phase, children, large = false, shake = false }: Props = $props();
 
   // The card spins on its Y axis:
   //   0deg   front face shows the dollar value (the tile you clicked)
@@ -25,8 +29,8 @@
   const answerShown = $derived(phase === "answer" && active.answer);
 </script>
 
-<div class="overlay" transition:fade={{ duration: 200 }}>
-  <div class="stage" in:scale={{ start: 0.35, duration: 450 }} out:scale={{ start: 0.6, duration: 250 }}>
+<div class="overlay" class:large transition:fade={{ duration: 200 }}>
+  <div class="stage" class:shake in:scale={{ start: 0.35, duration: 450 }} out:scale={{ start: 0.6, duration: 250 }}>
     <div class="meta">
       <span>{active.categoryTitle}</span>
       <span class="value">{active.value}</span>
@@ -143,6 +147,52 @@
   }
   .listen {
     font-size: clamp(2rem, 8vw, 3.5rem);
+  }
+
+  /* Big screen: use most of the TV. */
+  /* Wide as the TV allows, but short enough (16:9 card) to leave room for the
+     header line and the answering banner below it. */
+  .large .stage {
+    width: min(1400px, 94vw, calc((100vh - 15rem) * 16 / 9));
+    gap: 0.75rem;
+  }
+  .large .meta {
+    font-size: 1.6rem;
+  }
+  .large .face p {
+    font-size: clamp(2rem, 4.2vw, 4.2rem);
+  }
+  .large .front .big {
+    font-size: clamp(5rem, 12vw, 10rem);
+  }
+
+  /* Wrong answer: a quick side-to-side shake. */
+  .shake {
+    animation: shake 600ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  @keyframes shake {
+    10%,
+    90% {
+      transform: translateX(-4px);
+    }
+    20%,
+    80% {
+      transform: translateX(8px);
+    }
+    30%,
+    50%,
+    70% {
+      transform: translateX(-16px);
+    }
+    40%,
+    60% {
+      transform: translateX(16px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shake {
+      animation: none;
+    }
   }
 
   .controls {

@@ -28,9 +28,6 @@ services:
       TUNNEL_METRICS_URL: http://tunnel:20241
       # Set this instead when deployed at a permanent address, e.g. https://trivia.example.com
       PUBLIC_URL: ${PUBLIC_URL:-}
-      # Required to create/edit/delete boards (and to view full boards with answers).
-      # Leave empty to keep the board editor open, e.g. for local-only use.
-      ADMIN_KEY: ${ADMIN_KEY:-}
     ports:
       - "3000:3000"
     depends_on:
