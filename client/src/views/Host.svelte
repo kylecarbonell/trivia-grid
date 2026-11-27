@@ -6,6 +6,7 @@
   import FinalRound from "../components/FinalRound.svelte";
   import GameSettings from "../components/GameSettings.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
+  import BuzzLockCountdown from "../components/BuzzLockCountdown.svelte";
   import ThemeScope from "../components/ThemeScope.svelte";
   import MusicToggle from "../components/MusicToggle.svelte";
   import ClueCard from "../components/ClueCard.svelte";
@@ -278,6 +279,12 @@
               <p class="read-aloud"><span class="muted">Read this aloud. Players only see a buzzer.</span></p>
             {/if}
             <p class="secret"><span class="muted">Answer (only you see this):</span> {view.active.answer}</p>
+            {#if view.buzzLock}
+              <div class="read-lock">
+                <BuzzLockCountdown lock={view.buzzLock} label="Read the clue · buzzers open in" />
+                <button class="ghost" onclick={() => act("host:open-buzzers")}>Open buzzers now</button>
+              </div>
+            {/if}
             {#if view.timer}<ClueTimerBar timer={view.timer} />{/if}
             {#if view.options.timerSeconds > 0}
               <div class="row">
@@ -505,6 +512,16 @@
   .buzzed {
     font-size: 1.2rem;
     color: var(--accent);
+  }
+  .read-lock {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: 10px;
+    background: var(--surface-2);
   }
   .read-aloud {
     font-size: 0.9rem;

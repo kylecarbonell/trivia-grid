@@ -32,6 +32,9 @@ const MIGRATIONS = [
 
   // Games wait in a lobby until the host presses Start game.
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS started BOOLEAN NOT NULL DEFAULT false",
+
+  // Seconds buzzers stay locked after a clue opens, so the host can read it.
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS buzz_delay_seconds INT NOT NULL DEFAULT 3",
 ];
 
 export async function migrate() {

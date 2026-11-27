@@ -56,7 +56,7 @@ export type ActiveClue = {
 };
 
 export type ClueTimer = { remainingMs: number; durationMs: number; expired: boolean };
-export type GameOptions = { hideQuestions: boolean; timerSeconds: number; theme: string };
+export type GameOptions = { hideQuestions: boolean; timerSeconds: number; buzzDelaySeconds: number; theme: string };
 
 export type GameView = {
   code: string;
@@ -74,6 +74,8 @@ export type GameView = {
   phase: Phase;
   active: ActiveClue | null;
   timer: ClueTimer | null;
+  /** Buzzers locked while the host reads the clue. */
+  buzzLock: { remainingMs: number; durationMs: number } | null;
   options: GameOptions;
   /** Contestant ids in buzz order. */
   buzzOrder: string[];

@@ -3,6 +3,7 @@
   import FinalRound from "../components/FinalRound.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
+  import BuzzLockCountdown from "../components/BuzzLockCountdown.svelte";
   import TeamPicker from "../components/TeamPicker.svelte";
   import ThemeScope from "../components/ThemeScope.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -41,6 +42,7 @@
     }
     if (pos > 0) return { tone: "wait", text: `${isTeams ? "Your team buzzed" : "Buzzed"}${who}: #${pos + 1} in line` };
     if (view.locked.includes(mySide)) return { tone: "out", text: `${isTeams ? "Your team is" : "You're"} locked out for this clue` };
+    if (view.buzzLock) return null; // the "Get ready…" countdown says it
     if (!view.buzzersOpen) return { tone: "out", text: view.timer?.expired ? "Time's up! Buzzers are closed" : "Buzzers closed" };
     return null;
   });
@@ -198,11 +200,12 @@
   {#if view.active}
     {#key view.active.clueId}
       <ClueCard active={view.active} phase={view.phase}>
+        {#if view.phase === "clue" && view.buzzLock}<BuzzLockCountdown lock={view.buzzLock} />{/if}
         {#if view.phase === "clue" && view.timer}<ClueTimerBar timer={view.timer} />{/if}
         {#if view.phase === "clue"}
           <button class="buzzer" onclick={buzz} disabled={!canBuzz}>
-            BUZZ
-            <small>{myTeam ? `for ${myTeam.name} · ` : ""}or press space</small>
+            {view.buzzLock ? "WAIT" : "BUZZ"}
+            <small>{view.buzzLock ? "Listen to the clue first" : `${myTeam ? `for ${myTeam.name} · ` : ""}or press space`}</small>
           </button>
         {/if}
         {#if status}

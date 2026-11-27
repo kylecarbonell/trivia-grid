@@ -39,6 +39,8 @@ CREATE TABLE games (
   -- buzzer-only mode: players don't see clue text, the host reads it aloud
   hide_questions BOOLEAN NOT NULL DEFAULT false,
   timer_seconds  INT NOT NULL DEFAULT 10,
+  -- buzzers stay locked this long after a clue opens so the host can read it (0 = off)
+  buzz_delay_seconds INT NOT NULL DEFAULT 3,
   theme          TEXT NOT NULL DEFAULT 'classic',
   -- false while players are joining (lobby); true once the host presses Start game
   started        BOOLEAN NOT NULL DEFAULT false,

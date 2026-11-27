@@ -168,7 +168,18 @@ export function registerRealtime(io: Server) {
     onHost("host:start-game", z.object({}), (g) => game.startGame(g));
 
     // ---- host: clues and scores
-    onHost("host:open", z.object({ clueId: z.number().int() }), (g, { clueId }) => game.openClue(g, clueId));
+    onHost("host:open", z.object({ clueId: z.number().int() }), (g, { clueId }) => {
+      const until = game.openClue(g, clueId);
+      // Open the buzzers when the read-the-clue delay is over.
+      if (until !== null) {
+        setTimeout(() => {
+          if (game.releaseBuzzLock(g, until)) broadcast(g);
+        }, until - Date.now());
+      }
+    });
+    onHost("host:open-buzzers", z.object({}), (g) => {
+      game.releaseBuzzLock(g);
+    });
     onHost("host:judge", z.object({ correct: z.boolean() }), (g, { correct }) => {
       const endsAt = game.judge(g, correct);
       if (endsAt !== null) scheduleTimer(g, endsAt);
@@ -190,6 +201,7 @@ export function registerRealtime(io: Server) {
       z.object({
         hideQuestions: z.boolean().optional(),
         timerSeconds: z.number().int().optional(),
+        buzzDelaySeconds: z.number().int().optional(),
         theme: z.string().max(40).optional(),
       }),
       (g, changes) => game.setOptions(g, changes),

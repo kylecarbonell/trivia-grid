@@ -19,6 +19,8 @@
   const unassigned = $derived(view.players.filter((p) => !p.teamId || !teams.some((t) => t.id === p.teamId)));
   // Must match TIMER_CHOICES on the server (which also allows 0 = no timer).
   const TIMER_CHOICES = [5, 10, 15, 20, 30, 45, 60];
+  // Must match BUZZ_DELAY_CHOICES on the server.
+  const BUZZ_DELAY_CHOICES = [0, 2, 3, 4, 5];
   const timerOn = $derived(view.options.timerSeconds > 0);
   // Length to go back to when the timer is switched on again.
   let lastLength = $state(10);
@@ -199,6 +201,15 @@
       </select>
     </label>
   {/if}
+  <label class="timer-len" title="Buzzers stay locked this long after you open a clue, so you can read it first">
+    <span>Buzzer delay</span>
+    <select
+      value={view.options.buzzDelaySeconds}
+      onchange={(e) => run("host:set-options", { buzzDelaySeconds: Number(e.currentTarget.value) })}
+    >
+      {#each BUZZ_DELAY_CHOICES as s (s)}<option value={s}>{s === 0 ? "Off (open right away)" : `${s} seconds`}</option>{/each}
+    </select>
+  </label>
 
   {#if error}<p class="error small">{error}</p>{/if}
 </section>

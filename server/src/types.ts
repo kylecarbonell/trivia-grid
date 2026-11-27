@@ -36,6 +36,8 @@ export type GameOptionsView = {
   hideQuestions: boolean;
   /** Length of the host's clue timer in seconds; 0 = no timer. */
   timerSeconds: number;
+  /** Buzzers stay locked this many seconds after a clue opens, so the host can read it; 0 = off. */
+  buzzDelaySeconds: number;
   /** Visual theme id (see client/src/lib/themes.ts). */
   theme: string;
 };
@@ -141,6 +143,8 @@ export type GameView = {
     question?: string;
     answer?: string;
   } | null;
+  /** Buzzers are locked while the host reads the clue; time left, measured when sent. */
+  buzzLock: { remainingMs: number; durationMs: number } | null;
   /** Host-controlled countdown for the open clue. */
   timer: { remainingMs: number; durationMs: number; expired: boolean } | null;
   options: GameOptionsView;

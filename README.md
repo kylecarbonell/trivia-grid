@@ -121,6 +121,8 @@ The host can also nudge scores ±100 and reset the board.
 
 **Wrong answers on the big screen.** When the host marks an answer wrong, the big screen shakes the clue card, flashes red and shows "✗ Wrong! *name* −*points*" (no shake for anyone with reduced motion turned on).
 
+**Buzzer delay.** When the host opens a clue, buzzers stay locked for a few seconds (default 3) so the host can read it. Phones show "Get ready… 3, 2, 1" on a greyed-out **WAIT** button, the big screen shows "Buzzers open in 3…", and early presses are ignored. The host can skip the wait with **Open buzzers now** (starting the timer also opens them), and set the delay under **Options → Buzzer delay** (Off, 2–5 seconds).
+
 **Clue timer.** While a clue is open the host can press **⏱ Start timer**. After a wrong answer it restarts by itself, so the next player or team has a fresh countdown. The **Clue timer** switch under **Options** turns it off entirely (no Start timer button, no automatic restart). Everyone sees the same countdown; when it hits zero the buzzers close ("Time's up!"). **Restart timer** starts it again and reopens the buzzers; **Stop timer** cancels it. The length (5–60 seconds, default 10) is under **Options** in the host panel.
 
 **Hide questions (buzzer-only mode).** Turn on **Hide questions** under **Options** and players' screens show only the category, value, countdown and a big buzzer ("Listen to the host"). The host reads each clue aloud; players see the question and answer once it's revealed. It can be switched on or off at any time, and only affects regular clues: the final round still shows its question, since players type an answer.
@@ -200,7 +202,7 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 
 ### Socket events
 
-Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, theme?}`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
+Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, buzzDelaySeconds?, theme?}`, `host:open-buzzers`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
 Big screen: `screen:join {code}`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)

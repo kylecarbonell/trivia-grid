@@ -68,10 +68,14 @@ export type GameState = {
   started: boolean;
   /** Most recent wrong answer, for the big screen's feedback. */
   lastWrong: { seq: number; contestantId: string; name: string; value: number } | null;
+  /** Buzzers stay locked until this time after a clue opens (see buzzDelaySeconds). */
+  buzzLock: { until: number; durationMs: number } | null;
 };
 
 /** Clue timer lengths in seconds; 0 means no timer (the host's Start timer button is hidden). */
 export const TIMER_CHOICES = [0, 5, 10, 15, 20, 30, 45, 60] as const;
+/** Seconds buzzers stay locked after a clue opens, so the host can read it; 0 = off. */
+export const BUZZ_DELAY_CHOICES = [0, 2, 3, 4, 5] as const;
 /** Must match the ids in client/src/lib/themes.ts. */
 export const THEME_IDS = [
   "classic",
@@ -176,10 +180,11 @@ function freshState(id: number, code: string, hostKeyHash: string, board: Board,
     buzzersOpen: false,
     final: null,
     writes: Promise.resolve(),
-    options: { hideQuestions: false, timerSeconds: 10, theme: "classic" },
+    options: { hideQuestions: false, timerSeconds: 10, buzzDelaySeconds: 3, theme: "classic" },
     timer: null,
     started: false,
     lastWrong: null,
+    buzzLock: null,
   };
 }
 
@@ -202,10 +207,11 @@ async function loadGame(code: string): Promise<GameState | null> {
     mode: Mode;
     hide_questions: boolean;
     timer_seconds: number;
+    buzz_delay_seconds: number;
     theme: string;
     started: boolean;
   }>(
-    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, theme, started FROM games WHERE code = $1",
+    "SELECT id, board_id, host_key_hash, mode, hide_questions, timer_seconds, buzz_delay_seconds, theme, started FROM games WHERE code = $1",
     [code],
   );
   const row = rows[0];
@@ -214,7 +220,12 @@ async function loadGame(code: string): Promise<GameState | null> {
   if (!board) return null;
 
   const state = freshState(row.id, code, row.host_key_hash, board, row.mode === "teams" ? "teams" : "single");
-  state.options = { hideQuestions: row.hide_questions, timerSeconds: row.timer_seconds, theme: row.theme };
+  state.options = {
+    hideQuestions: row.hide_questions,
+    timerSeconds: row.timer_seconds,
+    buzzDelaySeconds: row.buzz_delay_seconds,
+    theme: row.theme,
+  };
   state.started = row.started;
   const teams = await pool.query<Team>(
     "SELECT id, name, score, position FROM game_teams WHERE game_id = $1 ORDER BY position",
@@ -378,6 +389,9 @@ export function viewFor(game: GameState, role: Role, viewerId?: string): GameVie
       : null,
     options: { ...game.options },
     lastWrong: game.lastWrong,
+    buzzLock: game.buzzLock
+      ? { remainingMs: Math.max(0, game.buzzLock.until - Date.now()), durationMs: game.buzzLock.durationMs }
+      : null,
     hasFinal: !!game.board.final,
     final: game.phase === "final" ? finalViewFor(game, role, viewerContestant) : null,
     ...(role === "player" && viewerId ? { you: { playerId: viewerId, contestantId: viewerContestant } } : {}),
@@ -569,7 +583,12 @@ export function setPlayerTeam(game: GameState, playerId: string, teamId: string)
 
 // ---------------------------------------------------------------- host actions
 
-export function openClue(game: GameState, clueId: number) {
+/**
+ * Host: open a clue. If a buzzer delay is set, buzzers stay locked for that
+ * long so the host can read the clue first; returns when the lock ends (the
+ * caller schedules releaseBuzzLock), or null if buzzers open straight away.
+ */
+export function openClue(game: GameState, clueId: number): number | null {
   if (!hasStarted(game)) throw new GameError("Press Start game first");
   if (game.phase !== "board") throw new GameError("Close the current clue first");
   if (!findClue(game, clueId)) throw new GameError("Unknown clue");
@@ -579,11 +598,31 @@ export function openClue(game: GameState, clueId: number) {
   game.buzzOrder = [];
   game.buzzedBy = new Map();
   game.locked = new Set();
-  game.buzzersOpen = true;
   game.timer = null;
+  const delayMs = game.options.buzzDelaySeconds * 1000;
+  if (delayMs > 0) {
+    game.buzzersOpen = false;
+    game.buzzLock = { until: Date.now() + delayMs, durationMs: delayMs };
+    return game.buzzLock.until;
+  }
+  game.buzzersOpen = true;
+  game.buzzLock = null;
+  return null;
 }
 
-/** Judge the contestant at the front of the buzz queue. */
+/**
+ * Open the buzzers once the delay is over (or now, when the host skips it).
+ * With `until`, it only acts if that same lock is still in place (a new clue
+ * or a skip may have replaced it). Returns true if anything changed.
+ */
+export function releaseBuzzLock(game: GameState, until?: number): boolean {
+  if (!game.buzzLock || game.phase !== "clue") return false;
+  if (until !== undefined && game.buzzLock.until !== until) return false;
+  game.buzzLock = null;
+  game.buzzersOpen = true;
+  return true;
+}
+
 /**
  * Judge the contestant at the front of the buzz queue. After a wrong answer
  * the clue timer restarts automatically (unless it's turned off), giving the
@@ -619,6 +658,7 @@ export function revealAnswer(game: GameState) {
   game.phase = "answer";
   game.buzzersOpen = false;
   game.timer = null;
+  game.buzzLock = null;
 }
 
 export function closeClue(game: GameState) {
@@ -636,6 +676,7 @@ export function closeClue(game: GameState) {
   game.locked = new Set();
   game.buzzersOpen = false;
   game.timer = null;
+  game.buzzLock = null;
 }
 
 export function adjustScore(game: GameState, contestantId: string, delta: number) {
@@ -652,6 +693,7 @@ export function resetBoard(game: GameState) {
   game.locked = new Set();
   game.buzzersOpen = false;
   game.timer = null;
+  game.buzzLock = null;
   save(game, "reset board", "DELETE FROM game_used_clues WHERE game_id = $1", [game.id]);
 }
 
@@ -667,6 +709,8 @@ export function startTimer(game: GameState): number {
   if (game.options.timerSeconds === 0) throw new GameError("The clue timer is turned off in Options");
   const durationMs = game.options.timerSeconds * 1000;
   game.timer = { endsAt: Date.now() + durationMs, durationMs, expired: false };
+  // Starting the timer also ends any read-the-clue lock.
+  game.buzzLock = null;
   game.buzzersOpen = true;
   return game.timer.endsAt;
 }
@@ -692,6 +736,12 @@ export async function setOptions(game: GameState, changes: Partial<GameOptionsVi
   if (changes.timerSeconds !== undefined && !(TIMER_CHOICES as readonly number[]).includes(changes.timerSeconds)) {
     throw new GameError("Pick one of the listed timer lengths");
   }
+  if (
+    changes.buzzDelaySeconds !== undefined &&
+    !(BUZZ_DELAY_CHOICES as readonly number[]).includes(changes.buzzDelaySeconds)
+  ) {
+    throw new GameError("Pick one of the listed buzzer delays");
+  }
   if (changes.theme !== undefined && !(THEME_IDS as readonly string[]).includes(changes.theme)) {
     throw new GameError("Unknown theme");
   }
@@ -701,8 +751,8 @@ export async function setOptions(game: GameState, changes: Partial<GameOptionsVi
   await write(
     game,
     "set options",
-    "UPDATE games SET hide_questions = $1, timer_seconds = $2, theme = $3 WHERE id = $4",
-    [game.options.hideQuestions, game.options.timerSeconds, game.options.theme, game.id],
+    "UPDATE games SET hide_questions = $1, timer_seconds = $2, buzz_delay_seconds = $3, theme = $4 WHERE id = $5",
+    [game.options.hideQuestions, game.options.timerSeconds, game.options.buzzDelaySeconds, game.options.theme, game.id],
   );
 }
 

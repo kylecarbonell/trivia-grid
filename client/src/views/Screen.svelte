@@ -3,6 +3,7 @@
   import Board from "../components/Board.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import ClueTimerBar from "../components/ClueTimerBar.svelte";
+  import BuzzLockCountdown from "../components/BuzzLockCountdown.svelte";
   import FinalRound from "../components/FinalRound.svelte";
   import MusicToggle from "../components/MusicToggle.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
@@ -164,6 +165,8 @@
                 {#if isTeams && view.buzzedBy[answeringSide.id]}<span class="muted">· {view.buzzedBy[answeringSide.id]} buzzed</span>{/if}
               </span>
             </div>
+          {:else if view.buzzLock}
+            <BuzzLockCountdown lock={view.buzzLock} label="Buzzers open in" large />
           {:else if view.buzzersOpen}
             <p class="status">Buzzers are open!</p>
           {:else if view.timer?.expired}
