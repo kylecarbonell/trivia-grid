@@ -73,10 +73,9 @@ const finalClue = z.object({
 const boardShape = {
   title: z.string().min(1).max(100).describe("Board title naming the theme."),
   categories: z.array(category).min(1).max(8).describe("1-8 categories; 5 is typical."),
-  final: finalClue
-    .nullable()
-    .optional()
-    .describe("Final round clue that players wager on. Include one unless the user says not to; null removes it."),
+  final: finalClue.describe(
+    "Final round clue that players wager on. Required: every board always gets a final round, including when editing one.",
+  ),
 };
 
 const WRITING_GUIDE = `How to write a good Trivia Grid board (players buzz in and answer out loud; the host judges by comparing with your answer):
@@ -87,7 +86,7 @@ const WRITING_GUIDE = `How to write a good Trivia Grid board (players buzz in an
 - Within each category, difficulty rises with point value: the lowest is gettable by most people; the highest challenges someone who knows the subject.
 - Don't repeat an answer anywhere on the board, and vary the clues in a category rather than using one template.
 - Default layout: 5 categories x 5 clues worth 200, 400, 600, 800, 1000, unless the user asks otherwise.
-- Add a final round clue (the "final" field): one harder question in its own category, on the board's theme. Players see only the category, bet some of their points, then get 30 seconds to type an answer, so it should reward real knowledge but still be answerable in a few words. Don't reuse an answer from the board.
+- ALWAYS add a final round clue (the "final" field), on every board you create or update, even if the user didn't mention it. When editing, keep the existing final (or write one if the board has none). It's one harder question in its own category, on the board's theme. Players see only the category, bet some of their points, then get 30 seconds to type an answer, so it should reward real knowledge but still be answerable in a few words. Don't reuse an answer from the board.
 - Match the user's topic, audience and difficulty. Keep family-friendly boards family-friendly.
 - Double-check each fact before saving. If you're not confident a fact is right, replace the clue.`;
 
@@ -186,7 +185,7 @@ server.registerTool(
   "update_board",
   {
     title: "Update board",
-    description: `Replace an existing board's title, ALL of its categories and clues, and its final round with the content you send (leaving out "final" removes it). To change only part of a board, call get_board first and send the full board back with your edits (e.g. filling in blank clues or replacing one category). Games already running keep the version they started with.\n\n${WRITING_GUIDE}`,
+    description: `Replace an existing board's title, ALL of its categories and clues, and its final round with the content you send. A final round is required, so keep the board's existing one or write a new one. To change only part of a board, call get_board first and send the full board back with your edits (e.g. filling in blank clues or replacing one category). Games already running keep the version they started with.\n\n${WRITING_GUIDE}`,
     inputSchema: { board_id: z.number().int().positive().describe("Board id from list_boards."), ...boardShape },
     annotations: { destructiveHint: true, idempotentHint: true },
   },
@@ -217,7 +216,7 @@ server.registerPrompt(
         role: "user",
         content: {
           type: "text",
-          text: `Make a Trivia Grid board about: ${topic}\nLayout: ${categories || "5"} categories with ${clues || "5"} clues each, worth 200, 400, 600 and so on.\n\n${WRITING_GUIDE}\n\nShow me the categories and a few sample clues, then save the whole board with the create_board tool and give me the editor link.`,
+          text: `Make a Trivia Grid board about: ${topic}\nLayout: ${categories || "5"} categories with ${clues || "5"} clues each, worth 200, 400, 600 and so on, plus a final round clue.\n\n${WRITING_GUIDE}\n\nShow me the categories and a few sample clues, then save the whole board with the create_board tool and give me the editor link.`,
         },
       },
     ],
