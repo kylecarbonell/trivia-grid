@@ -19,14 +19,19 @@
   let joinError = $state("");
 
   // Which game to host: the trivia board game or Spin & Solve (puzzle wheel).
-  let game = $state<"trivia" | "spin">("trivia");
+  let game = $state<"trivia" | "spin" | "survey">("trivia");
   let sets = $state<{ id: number; title: string; puzzles: number }[]>([]);
   let setId = $state<number | null>(null);
+  // Top Answers survey sets.
+  let surveys = $state<{ id: number; title: string; questions: number }[]>([]);
+  let surveyId = $state<number | null>(null);
 
   onMount(async () => {
     try {
-      const [b, p] = await Promise.all([fetch("/api/boards"), fetch("/api/puzzle-sets")]);
-      if (!b.ok || !p.ok) throw new Error();
+      const [b, p, s] = await Promise.all([fetch("/api/boards"), fetch("/api/puzzle-sets"), fetch("/api/survey-sets")]);
+      if (!b.ok || !p.ok || !s.ok) throw new Error();
+      surveys = await s.json();
+      surveyId = surveys[0]?.id ?? null;
       boards = await b.json();
       boardId = boards[0]?.id ?? null;
       sets = await p.json();
@@ -36,21 +41,27 @@
     }
   });
 
+  const selected = $derived(game === "trivia" ? boardId : game === "spin" ? setId : surveyId);
+
   async function hostGame() {
-    if (game === "trivia" ? boardId === null : setId === null) return;
+    if (selected === null) return;
     creating = true;
     hostError = "";
     try {
-      const spin = game === "spin";
-      const res = await fetch(spin ? "/api/spin/games" : "/api/games", {
+      const target = {
+        trivia: { url: "/api/games", body: { boardId, mode, teamCount, theme }, key: "host", page: "/host" },
+        spin: { url: "/api/spin/games", body: { setId, theme, mode, teamCount }, key: "spin-host", page: "/spin/host" },
+        survey: { url: "/api/survey/games", body: { setId: surveyId, theme, mode, teamCount }, key: "survey-host", page: "/survey/host" },
+      }[game];
+      const res = await fetch(target.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(spin ? { setId, theme, mode, teamCount } : { boardId, mode, teamCount, theme }),
+        body: JSON.stringify(target.body),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Couldn't create game");
-      localStorage.setItem(`${spin ? "spin-host" : "host"}:${body.code}`, body.hostKey);
-      navigate(`${spin ? "/spin/host" : "/host"}/${body.code}`);
+      localStorage.setItem(`${target.key}:${body.code}`, body.hostKey);
+      navigate(`${target.page}/${body.code}`);
     } catch (err) {
       hostError = err instanceof Error ? err.message : "Couldn't create game";
     } finally {
@@ -75,7 +86,10 @@
     } catch {
       /* fall back to trivia; its page reports a bad code */
     }
-    if (kind === "spin") {
+    if (kind === "survey") {
+      if (joinName.trim()) localStorage.setItem(`survey-name:${code}`, joinName.trim());
+      navigate(`/survey/play/${code}`);
+    } else if (kind === "spin") {
       if (joinName.trim()) localStorage.setItem(`spin-name:${code}`, joinName.trim());
       navigate(`/spin/play/${code}`);
     } else {
@@ -90,7 +104,7 @@
 <main class="page home">
   <header>
     <h1>Trivia <span>Grid</span></h1>
-    <p class="muted">Pick a tile. Flip a clue. Buzz first. Or spin the wheel and solve the puzzle.</p>
+    <p class="muted">Pick a tile. Flip a clue. Buzz first. Spin the wheel and solve the puzzle. Or find the top survey answers.</p>
   </header>
 
   <div class="cards">
@@ -100,8 +114,19 @@
       <div class="segmented" role="radiogroup" aria-label="Game">
         <button role="radio" aria-checked={game === "trivia"} class:on={game === "trivia"} onclick={() => (game = "trivia")}>🔲 Trivia Grid</button>
         <button role="radio" aria-checked={game === "spin"} class:on={game === "spin"} onclick={() => (game = "spin")}>🎡 Spin &amp; Solve</button>
+        <button role="radio" aria-checked={game === "survey"} class:on={game === "survey"} onclick={() => (game = "survey")}>📋 Top Answers</button>
       </div>
-      {#if game === "spin"}
+      {#if game === "survey"}
+        <p class="muted small">Guess the most popular survey answers. Win the face-off, clear the board in three strikes, or steal the points.</p>
+        <label>
+          Survey set
+          <select bind:value={surveyId} disabled={surveys.length === 0}>
+            {#each surveys as ss (ss.id)}
+              <option value={ss.id}>{ss.title} · {ss.questions} questions</option>
+            {/each}
+          </select>
+        </label>
+      {:else if game === "spin"}
         <p class="muted small">Spin the wheel, call letters, buy vowels and solve hidden phrases. Players take turns on their phones.</p>
         <label>
           Puzzle set
@@ -156,11 +181,13 @@
           {/each}
         </div>
       </fieldset>
-      <button class="primary" onclick={hostGame} disabled={(game === "trivia" ? boardId === null : setId === null) || creating}>
+      <button class="primary" onclick={hostGame} disabled={selected === null || creating}>
         {creating ? "Creating…" : "Start hosting"}
       </button>
       {#if hostError}<p class="error">{hostError}</p>{/if}
-      {#if game === "spin"}
+      {#if game === "survey"}
+        <button class="ghost" onclick={() => navigate("/survey/sets")}>Create or edit surveys</button>
+      {:else if game === "spin"}
         <button class="ghost" onclick={() => navigate("/spin/sets")}>Create or edit puzzles</button>
       {:else}
         <button class="ghost" onclick={() => navigate("/boards")}>Create or edit boards</button>
@@ -260,7 +287,7 @@
   }
   .segmented {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     gap: 4px;
     padding: 4px;
     border-radius: 12px;

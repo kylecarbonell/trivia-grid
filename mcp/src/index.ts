@@ -3,8 +3,8 @@
  * Trivia Grid MCP server.
  *
  * Lets Claude Desktop (or any MCP client) list, read, create and edit content
- * for both games through the app's REST API: Trivia Grid boards and Spin &
- * Solve puzzle sets. Claude writes the content itself in the conversation;
+ * for all three games through the app's REST API: Trivia Grid boards, Spin &
+ * Solve puzzle sets and Top Answers survey sets. Claude writes the content itself in the conversation;
  * this server only saves it, so no Claude API key is involved.
  *
  * Runs over stdio. Never write to stdout except through the MCP transport —
@@ -355,6 +355,137 @@ server.registerPrompt(
         content: {
           type: "text",
           text: `Make a Spin & Solve puzzle set about: ${theme}\nNumber of puzzles: ${count || "8"}.\n\n${PUZZLE_GUIDE}\n\nList the puzzles (category: ANSWER), then save the whole set with the create_puzzle_set tool and give me the editor link.`,
+        },
+      },
+    ],
+  }),
+);
+
+// ---------------------------------------------------------------- Top Answers survey sets
+
+/** Must match server/src/surveys.ts (the server checks again and explains any problem). */
+const surveyAnswer = z.object({
+  text: z.string().min(1).max(40).describe('Short survey answer as people would say it, e.g. "Sunscreen".'),
+  points: z.number().int().min(1).max(100).describe("How many of the 100 people surveyed gave this answer."),
+});
+const surveyQuestion = z.object({
+  question: z.string().min(3).max(200).describe('The survey prompt, e.g. "Name something people bring to the beach".'),
+  answers: z.array(surveyAnswer).min(2).max(8).describe("4 to 8 answers, highest points first; points add up to at most 100."),
+});
+const surveySetShape = {
+  title: z.string().min(1).max(100).describe("Survey set title naming the theme."),
+  questions: z.array(surveyQuestion).min(1).max(30).describe("Questions in play order, one per round. 5 to 8 is typical."),
+};
+
+type SurveySetSummary = { id: number; title: string; questions: number };
+type SurveySet = { id: number; title: string; questions: { id: number; question: string; answers: { text: string; points: number }[] }[] };
+
+const SURVEY_GUIDE = `How to write good Top Answers survey questions (a survey board game: players try to guess the most popular answers to "we asked 100 people" questions; the host taps the answer they say):
+- Write questions as open prompts that ordinary people answer quickly and differently: "Name something…", "Tell me a…", "What's the first thing you…". Not trivia: there's no single right answer.
+- Give 4 to 8 answers per question (5 or 6 is ideal), highest points first. Points are how many of 100 people gave that answer, so they add up to at most 100 (usually 85-100, with the rest "other").
+- Make the numbers realistic: a clear favourite (25-40), a few middling answers, and a couple of small ones (2-8). Avoid ties.
+- Keep answers short (1 to 3 words) and in the form people would say them, so the host can match what players call out. Don't list two answers that mean the same thing.
+- Match the user's theme and audience. Keep family-friendly sets family-friendly; light, playful humour is good.
+- Default to 6 questions unless the user asks for a different number. Don't repeat a question within a set.`;
+
+const surveyEditorUrl = (id: number) => `${BASE_URL}/survey/sets/${id}`;
+
+function summarizeSurvey(set: z.infer<z.ZodObject<typeof surveySetShape>>): string {
+  return `"${set.title}": ${set.questions.length} questions`;
+}
+
+server.registerTool(
+  "list_survey_sets",
+  {
+    title: "List survey sets",
+    description: "List the Top Answers survey sets saved in the app, with their ids and number of questions.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  },
+  async () => {
+    try {
+      const sets = await api<SurveySetSummary[]>("GET", "/survey-sets");
+      if (sets.length === 0) return text("No survey sets yet.");
+      return text(sets.map((s) => `#${s.id} ${s.title} (${s.questions} questions)`).join("\n"));
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerTool(
+  "get_survey_set",
+  {
+    title: "Get survey set",
+    description: "Get a Top Answers survey set's questions and their answers with points. Use this before editing an existing set.",
+    inputSchema: { set_id: z.number().int().positive().describe("Survey set id from list_survey_sets.") },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ set_id }) => {
+    try {
+      const set = await api<SurveySet>("GET", `/survey-sets/${set_id}`);
+      const clean = { title: set.title, questions: set.questions.map(({ question, answers }) => ({ question, answers })) };
+      return text(`Survey set #${set.id} (edit in browser: ${surveyEditorUrl(set.id)})\n${JSON.stringify(clean, null, 2)}`);
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerTool(
+  "create_survey_set",
+  {
+    title: "Create survey set",
+    description: `Save a new Top Answers survey set. You write all the questions and answers yourself, then call this once with the whole set. If the app rejects something, the error says which question and why; fix it and call again.\n\n${SURVEY_GUIDE}`,
+    inputSchema: surveySetShape,
+  },
+  async (set) => {
+    try {
+      const { id } = await api<{ id: number }>("POST", "/survey-sets", set);
+      return text(
+        `Saved survey set #${id}: ${summarizeSurvey(set)}.\nReview or tweak it in the editor: ${surveyEditorUrl(id)}\nTo play, open ${BASE_URL}, choose Top Answers under "Host a game", and pick this set.`,
+      );
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerTool(
+  "update_survey_set",
+  {
+    title: "Update survey set",
+    description: `Replace an existing Top Answers survey set's title and ALL of its questions with what you send. To change only some questions, call get_survey_set first and send the full set back with your edits. Games already running keep the questions they started with.\n\n${SURVEY_GUIDE}`,
+    inputSchema: { set_id: z.number().int().positive().describe("Survey set id from list_survey_sets."), ...surveySetShape },
+    annotations: { destructiveHint: true, idempotentHint: true },
+  },
+  async ({ set_id, ...set }) => {
+    try {
+      await api("PUT", `/survey-sets/${set_id}`, set);
+      return text(`Updated survey set #${set_id}: ${summarizeSurvey(set)}.\nEditor: ${surveyEditorUrl(set_id)}`);
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerPrompt(
+  "make_survey",
+  {
+    title: "Make Top Answers surveys",
+    description: "Write a Top Answers survey set on a theme and save it.",
+    argsSchema: {
+      theme: z.string().describe("Theme, audience and tone, e.g. 'Thanksgiving dinner, family friendly'."),
+      count: z.string().optional().describe("How many questions (default 6)."),
+    },
+  },
+  ({ theme, count }) => ({
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "text",
+          text: `Make a Top Answers survey set about: ${theme}\nNumber of questions: ${count || "6"}.\n\n${SURVEY_GUIDE}\n\nList each question with its answers and points, then save the whole set with the create_survey_set tool and give me the editor link.`,
         },
       },
     ],

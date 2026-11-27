@@ -11,6 +11,11 @@
   import SpinHost from "./views/spin/SpinHost.svelte";
   import SpinPlay from "./views/spin/SpinPlay.svelte";
   import SpinScreen from "./views/spin/SpinScreen.svelte";
+  import SurveyHost from "./views/survey/SurveyHost.svelte";
+  import SurveyPlay from "./views/survey/SurveyPlay.svelte";
+  import SurveyScreen from "./views/survey/SurveyScreen.svelte";
+  import SurveySetEditor from "./views/survey/SurveySetEditor.svelte";
+  import SurveySets from "./views/survey/SurveySets.svelte";
 
   const match = $derived.by(() => {
     const m = route.path.match(/^\/(host|play|screen)\/([A-Za-z]{4})\/?$/);
@@ -28,6 +33,17 @@
     const m = route.path.match(/^\/spin\/(host|play|screen)\/([A-Za-z]{4})\/?$/);
     return m ? { view: m[1] as "host" | "play" | "screen", code: m[2].toUpperCase() } : null;
   });
+  // Top Answers: game pages and the survey set editor.
+  const surveyGame = $derived.by(() => {
+    const m = route.path.match(/^\/survey\/(host|play|screen)\/([A-Za-z]{4})\/?$/);
+    return m ? { view: m[1] as "host" | "play" | "screen", code: m[2].toUpperCase() } : null;
+  });
+  const surveyRoute = $derived.by(() => {
+    if (/^\/survey\/sets\/?$/.test(route.path)) return { view: "sets" as const, id: undefined };
+    if (/^\/survey\/sets\/new\/?$/.test(route.path)) return { view: "set" as const, id: undefined };
+    const s = route.path.match(/^\/survey\/sets\/(\d+)\/?$/);
+    return s ? { view: "set" as const, id: Number(s[1]) } : null;
+  });
   const boardRoute = $derived.by(() => {
     if (/^\/boards\/?$/.test(route.path)) return { view: "list" as const };
     if (/^\/boards\/new\/?$/.test(route.path)) return { view: "edit" as const, id: undefined };
@@ -36,7 +52,17 @@
   });
 </script>
 
-{#if spinGame}
+{#if surveyGame}
+  {#key surveyGame.code}
+    {#if surveyGame.view === "host"}<SurveyHost code={surveyGame.code} />
+    {:else if surveyGame.view === "play"}<SurveyPlay code={surveyGame.code} />
+    {:else}<SurveyScreen code={surveyGame.code} />{/if}
+  {/key}
+{:else if surveyRoute?.view === "sets"}
+  <SurveySets />
+{:else if surveyRoute?.view === "set"}
+  {#key surveyRoute.id ?? "new"}<SurveySetEditor id={surveyRoute.id} />{/key}
+{:else if spinGame}
   {#key spinGame.code}
     {#if spinGame.view === "host"}<SpinHost code={spinGame.code} />
     {:else if spinGame.view === "play"}<SpinPlay code={spinGame.code} />

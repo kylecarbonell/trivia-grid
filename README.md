@@ -7,7 +7,7 @@ A live, multiplayer trivia board game. A **host** runs the game from one screen;
 - **Database:** PostgreSQL 16 in Docker
 - **Hosting:** one server, one port, serves both the host UI (`/host/:code`) and player UI (`/play/:code`)
 
-**Two games in one app:** *Trivia Grid* (the category board game below) and *Spin & Solve* (a prize-wheel phrase-puzzle game). Pick one under **Host a game** on the home page; players join either kind with the same 4-letter code box.
+**Three games in one app:** *Trivia Grid* (the category board game below), *Spin & Solve* (a prize-wheel phrase-puzzle game) and *Top Answers* (a survey board game). Pick one under **Host a game** on the home page; players join any kind with the same 4-letter code box.
 
 ## Quick start (everything in Docker)
 
@@ -29,9 +29,9 @@ Edits apply to new games. A game that's already running keeps the version of the
 
 **Open editing.** The board editor and board API have no password: anyone who can reach the server can read full boards (answers included) and create, edit or delete them. Keep that in mind before sharing a public link.
 
-## Writing boards and puzzles with Claude Desktop
+## Writing boards, puzzles and surveys with Claude Desktop
 
-`mcp/` is an [MCP](https://modelcontextprotocol.io) server that gives Claude Desktop tools to save Trivia Grid boards and Spin & Solve puzzle sets straight into the app. Claude writes the clues and puzzles in your normal chat, so no API key or extra cost is involved.
+`mcp/` is an [MCP](https://modelcontextprotocol.io) server that gives Claude Desktop tools to save Trivia Grid boards, Spin & Solve puzzle sets and Top Answers survey sets straight into the app. Claude writes the content in your normal chat, so no API key or extra cost is involved.
 
 | Tool | What it does |
 |---|---|
@@ -43,8 +43,12 @@ Edits apply to new games. A game that's already running keeps the version of the
 | `get_puzzle_set` | Reads a set's categories and answers (before editing one) |
 | `create_puzzle_set` | Saves a new puzzle set |
 | `update_puzzle_set` | Replaces a set's title and puzzles |
+| `list_survey_sets` | Lists saved Top Answers survey sets |
+| `get_survey_set` | Reads a set's questions, answers and points (before editing one) |
+| `create_survey_set` | Saves a new survey set |
+| `update_survey_set` | Replaces a set's title and questions |
 
-The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. The puzzle tools carry the puzzle rules: well-known phrases of mostly two to four words, a short category each, only letters, digits, spaces and ' & - . , ! ? :, no word over 14 letters, no repeats. If the app rejects a puzzle, Claude sees which one and why, and fixes it. Claude Desktop's "+" menu has a **make_board** prompt (asks for a topic) and a **make_puzzles** prompt (asks for a theme and how many puzzles).
+The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. The puzzle tools carry the puzzle rules: well-known phrases of mostly two to four words, a short category each, only letters, digits, spaces and ' & - . , ! ? :, no word over 14 letters, no repeats. If the app rejects a puzzle, Claude sees which one and why, and fixes it. Claude Desktop's "+" menu has a **make_board** prompt (asks for a topic) a **make_puzzles** prompt (asks for a theme and how many puzzles) and a **make_survey** prompt (same, for survey questions). The survey tools carry their own guide: open "name something…" prompts, 4–8 short answers, realistic points (out of 100 people surveyed) adding up to at most 100, highest first.
 
 **Setup (once):**
 
@@ -208,6 +212,32 @@ Players take turns in join order; whoever starts rotates each puzzle. The game e
 
 **Saving.** Players and banked totals are saved. If the server restarts mid-puzzle, that puzzle is replayed from the start; finished puzzles stay finished.
 
+## Top Answers
+
+An original survey board game: each question has hidden survey answers ("we asked 100 people…") worth points. Same stack, same three screens.
+
+| Screen | Address | Shows |
+|---|---|---|
+| Host | `/survey/host/CODE` | The question and the board with every answer shown faintly (only the host sees them). Tap the answer a player says to flip it, or **✕** for a miss/strike (or press X). Controls: **Start game**, **Open buzzers now**, **Play / Pass** for the face-off winner, **Start / Stop timer**, **End question**, **Show the rest**, **Next question**, **Give control to…** (to fix a mis-tap), score ±10, teams and options, hide/show QR |
+| Big screen | `/survey/screen/CODE` | Lobby with a big join QR, then the question, the answer board (cards flip over), the pot, strike marks and a giant red **✕** with a screen shake on every strike, who's answering, the answer timer, banners and scores; final standings at the end |
+| Player | `/survey/play/CODE` | A big **BUZZ** button for the face-off (and open steals), the question (unless hidden), **Play / Pass** when you win the face-off, what's happening, the board and your score |
+
+**How a question plays**
+
+1. **Face-off.** The question appears and buzzers open after the buzzer delay (3 seconds by default, so the host can read it out). The first to buzz says an answer out loud and the host taps it. The **#1 answer** wins control straight away. Otherwise the next to buzz from another side answers, and the higher-ranked answer wins. If both miss, buzzers reopen for everyone.
+2. **Play or pass.** The face-off winner taps **Play** or **Pass** on their phone (or the host does it for them). Pass hands the question to the face-off opponent (or the next player/team).
+3. **Play.** The controller names answers out loud; the host flips each one or gives a **strike**. Every revealed answer adds its points to the **pot**. Clear the board and the controller banks the pot.
+4. **Steal.** After **3 strikes**, someone else gets one answer to steal. With two players/teams in the game, the other side steals directly; with more, the others buzz and the first one in steals. A right answer takes the whole pot (including that answer); a wrong one gives the pot to the controller.
+5. Afterwards the host can **Show the rest** of the board (no points) and move to the **Next question**. After the last one: final standings.
+
+**Options** (host panel, any time): **Hide questions** (phones get only the buzzer until the question is over), **Answer timer** (off, or 5–60 seconds; it restarts after each answer or strike, and when it runs out the host decides whether it's a strike), **Buzzer delay** (off or 2–5 seconds), **Bonus points at the end** (the second-to-last question is worth double and the last triple), and **Theme**. Music and hide/show QR work as in the other games.
+
+**Team mode.** Pick **Single** or **Teams** (2–8) on the home page or in the host's **Game mode** panel until **Start game**. Players enter a name, then join or start a team. Teammates share **one buzzer** (the first teammate's buzz counts for the team, and everyone sees who buzzed) and **one score**, and play each question together. Teams with nobody on them are skipped. The host can rename, add or remove teams in the lobby and move players between questions.
+
+**Survey sets.** A *Starter Surveys* set of 5 is added automatically. Make your own at **Create or edit surveys** (`/survey/sets`): a question and 2–8 answers with points each. Points add up to at most 100, and the board shows the highest first.
+
+**Saving.** Players, teams, scores and options are saved. If the server restarts mid-question, that question is replayed from the start; finished questions stay finished.
+
 ## Architecture
 
 ```
@@ -233,9 +263,12 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 | POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board |
 | PUT | `/api/boards/:id` | same as POST | Replace a board's content |
 | DELETE | `/api/boards/:id` | | Delete a board and its past games |
-| GET | `/api/games/:code/kind` | | `trivia` or `spin`, so the Join form can route |
+| GET | `/api/games/:code/kind` | | `trivia`, `spin` or `survey`, so the Join form can route |
 | GET/POST | `/api/puzzle-sets` | `{ title, puzzles: [{ category, phrase }] }` | List / create Spin & Solve puzzle sets |
 | GET/PUT/DELETE | `/api/puzzle-sets/:id` | same as POST | Read / replace / delete a set |
+| GET/POST | `/api/survey-sets` | `{ title, questions: [{ question, answers: [{ text, points }] }] }` | List / create Top Answers survey sets |
+| GET/PUT/DELETE | `/api/survey-sets/:id` | same as POST | Read / replace / delete a set |
+| POST | `/api/survey/games` | `{ setId, theme?, mode?: "single" \| "teams", teamCount?: 2-8 }` | New Top Answers game: `{ code, hostKey }` |
 | POST | `/api/spin/games` | `{ setId, theme?, mode?: "single" \| "teams", teamCount?: 2-8 }` | New Spin & Solve game: `{ code, hostKey }` |
 | POST | `/api/games` | `{ boardId, mode?: "single" \| "teams", teamCount?: 2-8, theme? }` | Returns `{ code, hostKey }` |
 
@@ -244,6 +277,7 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 Host: `host:join {code, hostKey}`, `host:start-game`, `host:open {clueId}`, `host:judge {correct}`, `host:reveal`, `host:close`, `host:adjust {contestantId, delta}`, `host:set-mode {mode}`, `host:team-add {name?}`, `host:team-rename {teamId, name}`, `host:team-remove {teamId}`, `host:team-assign {playerId, teamId}`, `host:timer-start`, `host:timer-stop`, `host:set-options {hideQuestions?, timerSeconds?, buzzDelaySeconds?, theme?}`, `host:open-buzzers`, `host:reset`, `host:final-start`, `host:final-question`, `host:final-lock`, `host:final-reveal {contestantId}`, `host:final-judge {contestantId, correct}`, `host:final-finish`, `host:final-cancel`
 Big screen: `screen:join {code}`
 Spin & Solve (`spin:` prefix, state arrives as `spin:state`): `spin:host:join`, `spin:screen:join`, `spin:player:join`, `spin:spin`, `spin:buy-vowel`, `spin:solve`, `spin:set-team {teamId}`, `spin:create-team {name}`, host `spin:start`, `spin:letter {letter}`, `spin:solve-result {correct}`, `spin:cancel`, `spin:mode {mode}`, `spin:team-add`, `spin:team-rename`, `spin:team-remove`, `spin:team-assign`, `spin:next`, `spin:reveal`, `spin:skip-turn`, `spin:accept-solve`, `spin:adjust`, `spin:theme`
+Top Answers (`survey:` prefix, state arrives as `survey:state`): `survey:host:join`, `survey:screen:join`, `survey:player:join`, player `survey:buzz`, `survey:decide {play}`, `survey:set-team`, `survey:create-team`, host `survey:start`, `survey:next`, `survey:open-buzzers`, `survey:answer {index}`, `survey:strike`, `survey:decide {play}`, `survey:control {contestantId}`, `survey:end`, `survey:reveal-rest`, `survey:timer-start`, `survey:timer-stop`, `survey:adjust`, `survey:options {theme?, hideQuestions?, timerSeconds?, buzzDelaySeconds?, rampUp?}`, `survey:mode`, `survey:team-add`, `survey:team-rename`, `survey:team-remove`, `survey:team-assign`
 Player: `player:join {code, name, playerId?}`, `player:buzz`, `player:set-team {teamId}`, `player:create-team {name}`, `player:final-wager {amount}`, `player:final-answer {response}`
 Server → client: `state` (a `GameView`, different for host and players)
 
@@ -252,9 +286,10 @@ Server → client: `state` (a `GameView`, different for host and players)
 ```
 db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (trivia rules), boards.ts, db.ts, migrate.ts,
-                  spin.ts + spinRealtime.ts (Spin & Solve rules and events), puzzles.ts (puzzle sets)
-client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad,SpinTeamEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
-mcp/src/          MCP server for Claude Desktop (list/get/create/update boards and puzzle sets)
+                  spin.ts + spinRealtime.ts (Spin & Solve rules and events), puzzles.ts (puzzle sets),
+                  survey.ts + surveyRealtime.ts (Top Answers rules and events), surveys.ts (survey sets)
+client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad,SpinTeamEditor}.svelte, views/survey/{SurveyHost,SurveyPlay,SurveyScreen,SurveySets,SurveySetEditor}.svelte, components/survey/{AnswerBoard,StrikeMarks,SurveySettings}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
+mcp/src/          MCP server for Claude Desktop (list/get/create/update boards, puzzle sets and survey sets)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app
 ```

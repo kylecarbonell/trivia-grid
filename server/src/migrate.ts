@@ -54,6 +54,48 @@ const MIGRATIONS = [
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS puzzle_set_id INT REFERENCES puzzle_sets(id)",
   "ALTER TABLE games ADD COLUMN IF NOT EXISTS spin_round INT NOT NULL DEFAULT 0",
   "ALTER TABLE games ALTER COLUMN board_id DROP NOT NULL",
+
+  // Top Answers: survey sets (answers stored highest first as JSON) and games of a third kind.
+  `CREATE TABLE IF NOT EXISTS survey_sets (
+     id          SERIAL PRIMARY KEY,
+     title       TEXT NOT NULL,
+     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+   )`,
+  `CREATE TABLE IF NOT EXISTS survey_questions (
+     id        SERIAL PRIMARY KEY,
+     set_id    INT NOT NULL REFERENCES survey_sets(id) ON DELETE CASCADE,
+     question  TEXT NOT NULL,
+     answers   JSONB NOT NULL,
+     position  INT NOT NULL
+   )`,
+  "CREATE INDEX IF NOT EXISTS survey_questions_set_idx ON survey_questions(set_id, position)",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_set_id INT REFERENCES survey_sets(id)",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_round INT NOT NULL DEFAULT 0",
+  "ALTER TABLE games ADD COLUMN IF NOT EXISTS survey_ramp BOOLEAN NOT NULL DEFAULT false",
+];
+
+// A starter survey set so Top Answers is playable on first boot.
+const STARTER_SURVEYS: { question: string; answers: [string, number][] }[] = [
+  {
+    question: "Name something people bring to a picnic",
+    answers: [["Sandwiches", 31], ["Blanket", 22], ["Basket", 14], ["Drinks", 11], ["Fruit", 8], ["Chips", 6]],
+  },
+  {
+    question: "Name an animal you might see on a farm",
+    answers: [["Cow", 36], ["Pig", 24], ["Horse", 15], ["Chicken", 12], ["Sheep", 7], ["Goat", 4]],
+  },
+  {
+    question: "Name something you do right after waking up",
+    answers: [["Brush teeth", 29], ["Check phone", 24], ["Shower", 16], ["Make coffee", 13], ["Use bathroom", 10], ["Stretch", 5]],
+  },
+  {
+    question: "Name a topping people put on pizza",
+    answers: [["Pepperoni", 38], ["Mushrooms", 17], ["Sausage", 13], ["Cheese", 11], ["Onions", 8], ["Pineapple", 7], ["Olives", 4]],
+  },
+  {
+    question: "Name something you'd find in a kitchen drawer",
+    answers: [["Forks", 30], ["Knives", 21], ["Spoons", 17], ["Can opener", 12], ["Scissors", 9], ["Rubber bands", 6]],
+  },
 ];
 
 // A starter puzzle set so Spin & Solve is playable on first boot.
@@ -70,6 +112,22 @@ const STARTER_PUZZLES: [string, string][] = [
 
 export async function migrate() {
   for (const sql of MIGRATIONS) await pool.query(sql);
+
+  const surveys = await pool.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM survey_sets");
+  if (surveys.rows[0].n === 0) {
+    const set = await pool.query<{ id: number }>(
+      "INSERT INTO survey_sets (title) VALUES ('Starter Surveys') RETURNING id",
+    );
+    for (const [i, q] of STARTER_SURVEYS.entries()) {
+      const answers = q.answers.map(([text, points]) => ({ text, points }));
+      await pool.query("INSERT INTO survey_questions (set_id, question, answers, position) VALUES ($1, $2, $3, $4)", [
+        set.rows[0].id,
+        q.question,
+        JSON.stringify(answers),
+        i,
+      ]);
+    }
+  }
 
   const { rows } = await pool.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM puzzle_sets");
   if (rows[0].n === 0) {

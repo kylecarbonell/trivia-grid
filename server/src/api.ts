@@ -5,6 +5,8 @@ import { pool } from "./db.js";
 import { createGame, GameError, MAX_TEAMS } from "./game.js";
 import { createPuzzleSet, deletePuzzleSet, listPuzzleSets, loadPuzzleSet, puzzleSetInput, updatePuzzleSet } from "./puzzles.js";
 import { createSpinGame } from "./spin.js";
+import { createSurveyGame } from "./survey.js";
+import { createSurveySet, deleteSurveySet, listSurveySets, loadSurveySet, surveySetInput, updateSurveySet } from "./surveys.js";
 export const api = Router();
 
 // Express 5 forwards rejected promises to the error handler, so handlers can be async.
@@ -130,6 +132,56 @@ api.post("/spin/games", async (req, res) => {
   res.status(201).json(await createSpinGame(setId, options));
 });
 
+// ---------------------------------------------------------------- Top Answers
+
+api.get("/survey-sets", async (_req, res) => {
+  res.json(await listSurveySets());
+});
+
+api.get("/survey-sets/:id", async (req, res) => {
+  const id = boardId.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: "Invalid id" });
+  const set = await loadSurveySet(id.data);
+  if (!set) return void res.status(404).json({ error: "Survey set not found" });
+  res.json(set);
+});
+
+api.post("/survey-sets", async (req, res) => {
+  const parsed = surveySetInput.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: firstIssue(parsed.error), details: parsed.error.flatten() });
+  res.status(201).json({ id: await createSurveySet(parsed.data) });
+});
+
+api.put("/survey-sets/:id", async (req, res) => {
+  const id = boardId.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: "Invalid id" });
+  const parsed = surveySetInput.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: firstIssue(parsed.error), details: parsed.error.flatten() });
+  if (!(await updateSurveySet(id.data, parsed.data))) return void res.status(404).json({ error: "Survey set not found" });
+  res.json({ id: id.data });
+});
+
+api.delete("/survey-sets/:id", async (req, res) => {
+  const id = boardId.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: "Invalid id" });
+  if (!(await deleteSurveySet(id.data))) return void res.status(404).json({ error: "Survey set not found" });
+  res.status(204).end();
+});
+
+api.post("/survey/games", async (req, res) => {
+  const parsed = z
+    .object({
+      setId: z.number().int().positive(),
+      theme: z.string().max(40).default("classic"),
+      mode: z.enum(["single", "teams"]).default("single"),
+      teamCount: z.number().int().min(2).max(MAX_TEAMS).default(2),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "setId is required" });
+  const { setId, ...options } = parsed.data;
+  res.status(201).json(await createSurveyGame(setId, options));
+});
+
 /** Which game a code belongs to, so the Join form can send players to the right page. */
 api.get("/games/:code/kind", async (req, res) => {
   const code = String(req.params.code).toUpperCase();
@@ -143,7 +195,9 @@ api.get("/games/:code/kind", async (req, res) => {
 function firstIssue(err: z.ZodError): string {
   const issue = err.issues[0];
   if (!issue) return "Invalid input";
-  const where = issue.path.length >= 2 && issue.path[0] === "puzzles" ? `Puzzle ${Number(issue.path[1]) + 1}: ` : "";
+  const label = { puzzles: "Puzzle", questions: "Question" }[String(issue.path[0])];
+  let where = label && issue.path.length >= 2 ? `${label} ${Number(issue.path[1]) + 1}: ` : "";
+  if (label && issue.path[2] === "answers" && typeof issue.path[3] === "number") where += `answer ${issue.path[3] + 1}: `;
   return where + issue.message;
 }
 
