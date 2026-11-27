@@ -29,9 +29,9 @@ Edits apply to new games. A game that's already running keeps the version of the
 
 **Open editing.** The board editor and board API have no password: anyone who can reach the server can read full boards (answers included) and create, edit or delete them. Keep that in mind before sharing a public link.
 
-## Writing boards with Claude Desktop
+## Writing boards and puzzles with Claude Desktop
 
-`mcp/` is an [MCP](https://modelcontextprotocol.io) server that gives Claude Desktop tools to save boards straight into Trivia Grid. Claude writes the categories and clues in your normal chat, so no API key or extra cost is involved.
+`mcp/` is an [MCP](https://modelcontextprotocol.io) server that gives Claude Desktop tools to save Trivia Grid boards and Spin & Solve puzzle sets straight into the app. Claude writes the clues and puzzles in your normal chat, so no API key or extra cost is involved.
 
 | Tool | What it does |
 |---|---|
@@ -39,8 +39,12 @@ Edits apply to new games. A game that's already running keeps the version of the
 | `get_board` | Reads a board's clues and answers (before editing one) |
 | `create_board` | Saves a new board |
 | `update_board` | Replaces a board's content, e.g. to fill in blanks or swap a category |
+| `list_puzzle_sets` | Lists saved Spin & Solve puzzle sets |
+| `get_puzzle_set` | Reads a set's categories and answers (before editing one) |
+| `create_puzzle_set` | Saves a new puzzle set |
+| `update_puzzle_set` | Replaces a set's title and puzzles |
 
-The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. There's also a **make_board** prompt in Claude Desktop's "+" menu that asks for a topic.
+The tool descriptions carry the clue-writing rules: short answers that are easy to judge, no time-sensitive facts, answers never given away in the clue, difficulty rising with value. The puzzle tools carry the puzzle rules: well-known phrases of mostly two to four words, a short category each, only letters, digits, spaces and ' & - . , ! ? :, no word over 14 letters, no repeats. If the app rejects a puzzle, Claude sees which one and why, and fixes it. Claude Desktop's "+" menu has a **make_board** prompt (asks for a topic) and a **make_puzzles** prompt (asks for a theme and how many puzzles).
 
 **Setup (once):**
 
@@ -59,7 +63,7 @@ The tool descriptions carry the clue-writing rules: short answers that are easy 
    ```
 3. Quit and reopen Claude Desktop. "trivia-grid" appears under the tools (🔨) icon.
 
-Then ask: *"Make a Trivia Grid board about 80s movies for family night, medium difficulty."* Claude writes it, saves it, and replies with the editor link.
+Then ask: *"Make a Trivia Grid board about 80s movies for family night, medium difficulty."* Or: *"Make 8 Spin & Solve puzzles for a Christmas party."* Claude writes it, saves it, and replies with the editor link.
 
 Optional `env` setting in the config: `TRIVIA_GRID_URL` (default `http://localhost:3000`). The app must be running for the tools to work.
 
@@ -250,7 +254,7 @@ db/init/          schema + starter board (run by Postgres on first boot)
 server/src/       index.ts (http + static), api.ts, realtime.ts, game.ts (trivia rules), boards.ts, db.ts, migrate.ts,
                   spin.ts + spinRealtime.ts (Spin & Solve rules and events), puzzles.ts (puzzle sets)
 client/src/       views/{Home,Host,Play,Screen,Boards,BoardEditor}.svelte, views/spin/{SpinHost,SpinPlay,SpinScreen,PuzzleSets,PuzzleSetEditor}.svelte, components/spin/{Wheel,PuzzleBoard,LetterPad,SpinTeamEditor}.svelte, components/{Board,ClueCard,ClueTimerBar,FinalRound,GameSettings,MusicToggle,Scoreboard,TeamPicker,ThemeScope}.svelte, lib/{themes,music,joinLink,api}.ts
-mcp/src/          MCP server for Claude Desktop (list/get/create/update boards)
+mcp/src/          MCP server for Claude Desktop (list/get/create/update boards and puzzle sets)
 Dockerfile        multi-stage: builds client + server, runs one Node process
 docker-compose.yml  db + app
 ```

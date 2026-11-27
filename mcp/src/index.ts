@@ -2,10 +2,10 @@
 /**
  * Trivia Grid MCP server.
  *
- * Lets Claude Desktop (or any MCP client) list, read, create and edit Trivia
- * Grid boards through the app's REST API. Claude writes the categories and
- * clues itself in the conversation; this server only saves them, so no
- * Claude API key is involved.
+ * Lets Claude Desktop (or any MCP client) list, read, create and edit content
+ * for both games through the app's REST API: Trivia Grid boards and Spin &
+ * Solve puzzle sets. Claude writes the content itself in the conversation;
+ * this server only saves it, so no Claude API key is involved.
  *
  * Runs over stdio. Never write to stdout except through the MCP transport —
  * log with console.error instead.
@@ -218,6 +218,143 @@ server.registerPrompt(
         content: {
           type: "text",
           text: `Make a Trivia Grid board about: ${topic}\nLayout: ${categories || "5"} categories with ${clues || "5"} clues each, worth 200, 400, 600 and so on.\n\n${WRITING_GUIDE}\n\nShow me the categories and a few sample clues, then save the whole board with the create_board tool and give me the editor link.`,
+        },
+      },
+    ],
+  }),
+);
+
+// ---------------------------------------------------------------- Spin & Solve puzzle sets
+
+/** Must match server/src/puzzles.ts (the server checks again and explains any problem). */
+const MAX_WORD = 14;
+const puzzle = z.object({
+  category: z.string().min(1).max(30).describe('Short category shown under the board, e.g. "Phrase", "Food & Drink", "Place".'),
+  phrase: z
+    .string()
+    .min(2)
+    .max(60)
+    .describe(
+      `The answer. Capitals are applied automatically. Letters, digits, spaces and ' & - . , ! ? : only; no word longer than ${MAX_WORD} letters.`,
+    ),
+});
+const puzzleSetShape = {
+  title: z.string().min(1).max(100).describe("Puzzle set title naming the theme."),
+  puzzles: z.array(puzzle).min(1).max(40).describe("Puzzles in play order, one per round. 6 to 10 is typical."),
+};
+
+type PuzzleSetSummary = { id: number; title: string; puzzles: number };
+type PuzzleSet = { id: number; title: string; puzzles: { id: number; category: string; phrase: string }[] };
+
+const PUZZLE_GUIDE = `How to write good Spin & Solve puzzles (a prize-wheel phrase puzzle: the phrase starts hidden, players call letters to reveal it, then say the whole answer out loud):
+- Use well-known phrases, sayings, compound things, places, foods, events and activities that people can recognise as letters appear, e.g. "PIECE OF CAKE", "PEANUT BUTTER AND JELLY", "ROLLER COASTER".
+- Mostly two to four words. Very short answers (one short word) are guessed too fast; very long ones drag.
+- Each puzzle has a short category that helps without giving it away: Phrase, Thing, Place, Food & Drink, Event, Fun & Games, Around the House, Song Title, Before & After, and so on.
+- Only letters, digits, spaces and ' & - . , ! ? : can appear. No word can be longer than ${MAX_WORD} letters (it has to fit on one row of the board).
+- Avoid obscure names and anything time-sensitive. Don't repeat an answer within a set.
+- Mix difficulty: start with an easier puzzle or two, then harder ones. A good puzzle has a healthy mix of common consonants (R, S, T, L, N) and some harder ones.
+- Match the user's theme and audience. Keep family-friendly sets family-friendly.
+- Default to 8 puzzles unless the user asks for a different number.`;
+
+const puzzleEditorUrl = (id: number) => `${BASE_URL}/spin/sets/${id}`;
+
+function summarizeSet(set: z.infer<z.ZodObject<typeof puzzleSetShape>>): string {
+  const cats = [...new Set(set.puzzles.map((p) => p.category))].join(", ");
+  return `"${set.title}": ${set.puzzles.length} puzzles (${cats})`;
+}
+
+server.registerTool(
+  "list_puzzle_sets",
+  {
+    title: "List puzzle sets",
+    description: "List the Spin & Solve puzzle sets saved in the app, with their ids and number of puzzles.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  },
+  async () => {
+    try {
+      const sets = await api<PuzzleSetSummary[]>("GET", "/puzzle-sets");
+      if (sets.length === 0) return text("No puzzle sets yet.");
+      return text(sets.map((s) => `#${s.id} ${s.title} (${s.puzzles} puzzles)`).join("\n"));
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerTool(
+  "get_puzzle_set",
+  {
+    title: "Get puzzle set",
+    description: "Get a Spin & Solve puzzle set's puzzles (category and answer phrase). Use this before editing an existing set.",
+    inputSchema: { set_id: z.number().int().positive().describe("Puzzle set id from list_puzzle_sets.") },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ set_id }) => {
+    try {
+      const set = await api<PuzzleSet>("GET", `/puzzle-sets/${set_id}`);
+      const clean = { title: set.title, puzzles: set.puzzles.map(({ category, phrase }) => ({ category, phrase })) };
+      return text(`Puzzle set #${set.id} (edit in browser: ${puzzleEditorUrl(set.id)})\n${JSON.stringify(clean, null, 2)}`);
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerTool(
+  "create_puzzle_set",
+  {
+    title: "Create puzzle set",
+    description: `Save a new Spin & Solve puzzle set. You write all the puzzles yourself, then call this once with the whole set. If the app rejects a puzzle, the error says which one and why; fix it and call again.\n\n${PUZZLE_GUIDE}`,
+    inputSchema: puzzleSetShape,
+  },
+  async (set) => {
+    try {
+      const { id } = await api<{ id: number }>("POST", "/puzzle-sets", set);
+      return text(
+        `Saved puzzle set #${id}: ${summarizeSet(set)}.\nReview or tweak it in the editor: ${puzzleEditorUrl(id)}\nTo play, open ${BASE_URL}, choose Spin & Solve under "Host a game", and pick this set.`,
+      );
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerTool(
+  "update_puzzle_set",
+  {
+    title: "Update puzzle set",
+    description: `Replace an existing Spin & Solve puzzle set's title and ALL of its puzzles with what you send. To change only some puzzles, call get_puzzle_set first and send the full set back with your edits. Games already running keep the puzzles they started with.\n\n${PUZZLE_GUIDE}`,
+    inputSchema: { set_id: z.number().int().positive().describe("Puzzle set id from list_puzzle_sets."), ...puzzleSetShape },
+    annotations: { destructiveHint: true, idempotentHint: true },
+  },
+  async ({ set_id, ...set }) => {
+    try {
+      await api("PUT", `/puzzle-sets/${set_id}`, set);
+      return text(`Updated puzzle set #${set_id}: ${summarizeSet(set)}.\nEditor: ${puzzleEditorUrl(set_id)}`);
+    } catch (err) {
+      return toolError(err);
+    }
+  },
+);
+
+server.registerPrompt(
+  "make_puzzles",
+  {
+    title: "Make Spin & Solve puzzles",
+    description: "Write a Spin & Solve puzzle set on a theme and save it.",
+    argsSchema: {
+      theme: z.string().describe("Theme, audience and difficulty, e.g. 'Christmas party, family friendly'."),
+      count: z.string().optional().describe("How many puzzles (default 8)."),
+    },
+  },
+  ({ theme, count }) => ({
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "text",
+          text: `Make a Spin & Solve puzzle set about: ${theme}\nNumber of puzzles: ${count || "8"}.\n\n${PUZZLE_GUIDE}\n\nList the puzzles (category: ANSWER), then save the whole set with the create_puzzle_set tool and give me the editor link.`,
         },
       },
     ],
