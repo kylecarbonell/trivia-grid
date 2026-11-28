@@ -15,7 +15,7 @@ A live, multiplayer trivia board game. A **host** runs the game from one screen;
 docker compose up -d --build
 ```
 
-Open http://localhost:3000, choose **Start hosting**, then open the join link shown on the host screen in another browser or on a phone (same network: use your machine's LAN IP instead of `localhost`).
+Open http://localhost:3000 and choose **Start hosting**. To let other devices join, configure the LAN address as described below.
 
 ## Board editor
 
@@ -69,13 +69,13 @@ The tool descriptions carry the clue-writing rules: short answers that are easy 
 
 Then ask: *"Make a Trivia Grid board about 80s movies for family night, medium difficulty."* Or: *"Make 8 Spin & Solve puzzles for a Christmas party."* Claude writes it, saves it, and replies with the editor link.
 
-Optional `env` setting in the config: `TRIVIA_GRID_URL` (default `http://localhost:3000`). The app must be running for the tools to work.
+Optional `env` setting in the config: `TRIVIA_GRID_URL` (default `http://localhost:3000`). Set it to the LAN address if the app is bound to that address. The app must be running for the tools to work.
 
 ## Letting players join from other devices
 
 The admin page shows a QR code and link built from **the address you opened it with**, so start the game from an address the players can reach.
 
-**Same Wi-Fi:** find your computer's address with `ipconfig getifaddr en0` (macOS) and open `http://<that-ip>:3000`.
+**Same Wi-Fi:** find the host computer's IPv4 address with `ipconfig` on Windows or `ipconfig getifaddr en0` on macOS. Set `LAN_BIND_ADDRESS=192.168.1.25` and `LAN_URL=http://192.168.1.25:3000` in `.env`, replacing the example with that address, then run `docker compose up -d`. Open the LAN address on the host and other devices. The app defaults to localhost if `LAN_BIND_ADDRESS` is unset. PostgreSQL is published only on localhost. Router port forwarding, firewall rules, and the optional public tunnel can affect internet access.
 
 **Any network (public URL):** run a free Cloudflare quick tunnel alongside the app. No account needed.
 
@@ -87,7 +87,7 @@ docker compose logs tunnel | grep trycloudflare.com
 Start hosting from any address (even `localhost`): the admin page asks the server for the tunnel's current URL (`GET /api/public-url`) and builds the QR code and join link from it. Notes:
 - The URL changes every time the tunnel restarts (not on page reloads). The admin page re-checks every 20 seconds, so the QR code updates by itself. Players who already joined need the new link.
 - For a permanent deploy, set `PUBLIC_URL=https://your-domain` and the QR code uses that instead.
-- For LAN-only play, set `LAN_URL=http://192.168.1.25:3000` in `.env`, using your host computer's LAN IP, and run `docker compose up -d`. The host and big screen will use that address for the join link and QR code even when opened from `localhost`. A configured public URL or an active tunnel takes precedence.
+- The host and big screen use `LAN_URL` for the join link and QR code. A configured public URL or an active tunnel takes precedence.
 - Anyone with the URL can reach the app. Games are protected by the host key, but `POST /api/boards` and `POST /api/games` are open, so stop the tunnel when you're done: `docker compose stop tunnel`.
 - Your computer has to stay on. For a permanent address, deploy the image to a host (Fly.io, Render, Railway, a VPS) with a managed Postgres and set `DATABASE_URL`.
 
