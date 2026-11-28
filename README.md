@@ -88,6 +88,25 @@ Start hosting from any address (even `localhost`): the admin page asks the serve
 - Anyone with the URL can reach the app. Games are protected by the host key, but `POST /api/boards` and `POST /api/games` are open, so stop the tunnel when you're done: `docker compose stop tunnel`.
 - Your computer has to stay on. For a permanent address, deploy the image to a host (Fly.io, Render, Railway, a VPS) with a managed Postgres and set `DATABASE_URL`.
 
+## Using your own domain
+
+For a permanent address like `https://trivia.example.com` (the domain's DNS must be on Cloudflare), use a named Cloudflare Tunnel instead of the quick tunnel:
+
+```bash
+cloudflared tunnel login                         # pick your domain in the browser
+cloudflared tunnel create trivia-grid
+cloudflared tunnel route dns trivia-grid trivia  # adds trivia.<your domain>
+```
+
+Then put these in `.env` (never commit it):
+
+```
+TUNNEL_TOKEN=<output of: cloudflared tunnel token trivia-grid>
+PUBLIC_URL=https://trivia.example.com
+```
+
+and start everything with `docker compose --profile domain up -d`. QR codes and join links use `PUBLIC_URL`. Stop the quick tunnel (`docker compose stop tunnel`) if it was running. Remember anyone with the address can open the editors.
+
 ## Local development (hot reload)
 
 ```bash

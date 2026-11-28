@@ -49,5 +49,19 @@ services:
     depends_on:
       - app
 
+  # Optional: your own permanent address (e.g. https://trivia.example.com) via
+  # a named Cloudflare Tunnel. Needs TUNNEL_TOKEN and PUBLIC_URL in .env (see
+  # README, "Using your own domain"). Start with:
+  #   docker compose --profile domain up -d
+  domain-tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["domain"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://app:3000 run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - app
+
 volumes:
   pgdata:
