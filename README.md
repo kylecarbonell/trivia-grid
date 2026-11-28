@@ -118,7 +118,7 @@ npm run dev        # server on :3000, Vite UI on :5173
 
 Open http://localhost:5173. Vite proxies `/api` and `/socket.io` to the server.
 
-If another Postgres is already installed on your machine and listening on `localhost:5432`, the dev server connects to that one instead of Docker's and fails with `role "trivia" does not exist`. Stop the other Postgres, or point `DATABASE_URL` in `.env` at your machine's network address (e.g. `postgres://trivia:trivia@192.168.x.x:5432/trivia`).
+If another Postgres is already listening on `localhost:5432`, Docker can't publish its database there. Set `DB_HOST_PORT=5435` (any free port) in `.env` and point `DATABASE_URL` at it: `postgres://trivia:trivia@localhost:5435/trivia`.
 
 `npm run db:reset` wipes the database volume and re-seeds it.
 
