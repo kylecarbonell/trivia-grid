@@ -28,6 +28,8 @@ services:
       TUNNEL_METRICS_URL: http://tunnel:20241
       # Set this instead when deployed at a permanent address, e.g. https://trivia.example.com
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Same-network join address when no public URL or tunnel is available.
+      LAN_URL: ${LAN_URL:-}
     ports:
       - "3000:3000"
     depends_on:

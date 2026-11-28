@@ -87,6 +87,7 @@ docker compose logs tunnel | grep trycloudflare.com
 Start hosting from any address (even `localhost`): the admin page asks the server for the tunnel's current URL (`GET /api/public-url`) and builds the QR code and join link from it. Notes:
 - The URL changes every time the tunnel restarts (not on page reloads). The admin page re-checks every 20 seconds, so the QR code updates by itself. Players who already joined need the new link.
 - For a permanent deploy, set `PUBLIC_URL=https://your-domain` and the QR code uses that instead.
+- For LAN-only play, set `LAN_URL=http://192.168.1.25:3000` in `.env`, using your host computer's LAN IP, and run `docker compose up -d`. The host and big screen will use that address for the join link and QR code even when opened from `localhost`. A configured public URL or an active tunnel takes precedence.
 - Anyone with the URL can reach the app. Games are protected by the host key, but `POST /api/boards` and `POST /api/games` are open, so stop the tunnel when you're done: `docker compose stop tunnel`.
 - Your computer has to stay on. For a permanent address, deploy the image to a host (Fly.io, Render, Railway, a VPS) with a managed Postgres and set `DATABASE_URL`.
 
@@ -265,7 +266,7 @@ browser (player)─┘     │                   └─ room game:CODE:players  
 |---|---|---|---|
 | GET | `/api/health` | | Checks DB connectivity |
 | GET | `/api/boards` | | List boards |
-| GET | `/api/public-url` | | Public join address (tunnel or `PUBLIC_URL`), or null |
+| GET | `/api/public-url` | | Join origin (`PUBLIC_URL`, active tunnel, or `LAN_URL`), or null |
 | GET | `/api/boards/:id` | | Full board incl. answers |
 | POST | `/api/boards` | `{ title, categories: [{ title, clues: [{ value, question, answer }] }] }` | Create a board |
 | PUT | `/api/boards/:id` | same as POST | Replace a board's content |
