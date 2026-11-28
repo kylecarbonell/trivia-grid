@@ -19,29 +19,14 @@ api.get("/health", async (_req, res) => {
 /**
  * The address players should use to join. PUBLIC_URL wins if set (permanent
  * deploys); otherwise ask the Cloudflare quick tunnel, whose URL changes every
- * time it restarts. If neither is available, use the configured LAN origin.
+ * time it restarts. Null means the host's browser address is used.
  */
 let tunnelCache: { url: string | null; at: number } = { url: null, at: 0 };
-function configuredLanOrigin(): string | null {
-  const value = process.env.LAN_URL?.trim();
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) {
-      return url.origin;
-    }
-  } catch {
-    // An invalid LAN_URL leaves invitations using the host's browser address.
-  }
-  return null;
-}
-
 async function currentPublicUrl(): Promise<string | null> {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, "");
-  const lanOrigin = configuredLanOrigin();
   const metrics = process.env.TUNNEL_METRICS_URL;
-  if (!metrics) return lanOrigin;
-  if (Date.now() - tunnelCache.at < 10_000) return tunnelCache.url ?? lanOrigin;
+  if (!metrics) return null;
+  if (Date.now() - tunnelCache.at < 10_000) return tunnelCache.url;
   let url: string | null = null;
   try {
     const res = await fetch(`${metrics}/quicktunnel`, { signal: AbortSignal.timeout(1500) });
@@ -51,7 +36,7 @@ async function currentPublicUrl(): Promise<string | null> {
     // Tunnel not running (no "public" profile).
   }
   tunnelCache = { url, at: Date.now() };
-  return url ?? lanOrigin;
+  return url;
 }
 
 api.get("/public-url", async (_req, res) => {
