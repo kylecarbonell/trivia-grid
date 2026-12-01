@@ -3,6 +3,7 @@
   import { navigate } from "../lib/router.svelte";
   import type { BoardSummary } from "../lib/types";
   import ThemeScope from "../components/ThemeScope.svelte";
+  import PageLinks from "../components/PageLinks.svelte";
   import { THEMES, type ThemeId } from "../lib/themes";
 
   let boards = $state<BoardSummary[]>([]);
@@ -217,6 +218,8 @@
       {#if joinError}<p class="error">{joinError}</p>{/if}
     </form>
   </div>
+
+  <PageLinks />
 </main>
 
 <style>

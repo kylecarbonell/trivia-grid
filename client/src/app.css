@@ -147,3 +147,31 @@ label {
   letter-spacing: 0.2em;
   font-weight: 700;
 }
+
+/* ---- Touch screens (phones and tablets hosting or playing) ---- */
+
+/* No double-tap zoom delay on controls: buzzers and score buttons react instantly. */
+button,
+a,
+input,
+select,
+label {
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  /* Comfortable tap targets (about 44px, the usual minimum for a fingertip). */
+  button,
+  select,
+  input:not([type="checkbox"], [type="radio"], [type="range"]) {
+    min-height: 44px;
+  }
+  /* Host score −/+ buttons: wide enough to hit without catching the other one. */
+  .adjust button {
+    min-width: 44px;
+  }
+  /* Keyboard-only hints ("or press space") mean nothing on a phone. */
+  .kbd-hint {
+    display: none;
+  }
+}

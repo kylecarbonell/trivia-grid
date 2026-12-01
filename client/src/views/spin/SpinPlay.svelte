@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { keepAwake } from "../../lib/wakeLock";
   import TeamPicker from "../../components/TeamPicker.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import { teamColor } from "../../lib/teams";
@@ -84,6 +85,9 @@
     if (phase === "solving") return "Trying to solve it!";
     return "Deciding what to do…";
   }
+
+  // Keep the screen from dimming or locking mid-game (phones especially).
+  onMount(keepAwake);
 </script>
 
 <ThemeScope theme={view?.theme} />

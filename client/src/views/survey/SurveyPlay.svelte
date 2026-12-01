@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { keepAwake } from "../../lib/wakeLock";
   import BuzzLockCountdown from "../../components/BuzzLockCountdown.svelte";
   import ClueTimerBar from "../../components/ClueTimerBar.svelte";
   import TeamPicker from "../../components/TeamPicker.svelte";
@@ -126,6 +127,9 @@
       conn?.close();
     };
   });
+
+  // Keep the screen from dimming or locking mid-game (phones especially).
+  onMount(keepAwake);
 </script>
 
 <ThemeScope theme={view?.options.theme} />
@@ -230,7 +234,7 @@
       {:else if buzzStage}
         <button class="buzzer" onclick={buzz} disabled={!canBuzz}>
           {r.buzzLock ? "WAIT" : "BUZZ"}
-          <small>{r.buzzLock ? "Listen to the question first" : `${mine && isTeams ? `for ${mine.name} · ` : ""}or press space`}</small>
+          <small>{#if r.buzzLock}Listen to the question first{:else if mine && isTeams}for {mine.name}<span class="kbd-hint"> · or press space</span>{:else}<span class="kbd-hint">or press space</span>{/if}</small>
         </button>
       {/if}
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { keepAwake } from "../../lib/wakeLock";
   import BuzzLockCountdown from "../../components/BuzzLockCountdown.svelte";
   import ClueTimerBar from "../../components/ClueTimerBar.svelte";
   import MusicToggle from "../../components/MusicToggle.svelte";
@@ -8,6 +9,7 @@
   import BonusBoard from "../../components/survey/BonusBoard.svelte";
   import StrikeMarks from "../../components/survey/StrikeMarks.svelte";
   import SurveySettings from "../../components/survey/SurveySettings.svelte";
+  import GameLinks from "../../components/GameLinks.svelte";
   import { createJoinLink } from "../../lib/joinLink.svelte";
   import { navigate } from "../../lib/router.svelte";
   import { connectSurvey, multiplierLabel, points, type SurveyView } from "../../lib/survey";
@@ -113,6 +115,9 @@
   });
 
   const standings = $derived([...(view?.contestants ?? [])].sort((a, b) => b.score - a.score));
+
+  // Keep the screen from dimming or locking mid-game (phones especially).
+  onMount(keepAwake);
 </script>
 
 <ThemeScope theme={view?.options.theme} />
@@ -346,6 +351,9 @@
         </div>
         <div class="panel side">
           <SurveySettings {view} act={actResult} />
+        </div>
+        <div class="panel side">
+          <GameLinks {code} prefix="/survey" />
         </div>
       </aside>
     </div>

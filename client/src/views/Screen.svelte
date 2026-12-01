@@ -6,6 +6,7 @@
   import BuzzLockCountdown from "../components/BuzzLockCountdown.svelte";
   import FinalRound from "../components/FinalRound.svelte";
   import MusicToggle from "../components/MusicToggle.svelte";
+  import FullscreenToggle from "../components/FullscreenToggle.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
   import ThemeScope from "../components/ThemeScope.svelte";
   import { createJoinLink } from "../lib/joinLink.svelte";
@@ -184,6 +185,7 @@
   {/if}
 
   <MusicToggle theme={view.options.theme} ducked={view.phase === "clue"} />
+  <FullscreenToggle />
 {/if}
 
 <style>

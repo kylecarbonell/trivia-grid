@@ -1,6 +1,7 @@
 <script lang="ts">
   import QRCode from "qrcode";
   import { onMount } from "svelte";
+  import { keepAwake } from "../lib/wakeLock";
   import { fade, scale } from "svelte/transition";
   import Board from "../components/Board.svelte";
   import FinalRound from "../components/FinalRound.svelte";
@@ -11,6 +12,7 @@
   import MusicToggle from "../components/MusicToggle.svelte";
   import ClueCard from "../components/ClueCard.svelte";
   import Scoreboard from "../components/Scoreboard.svelte";
+  import GameLinks from "../components/GameLinks.svelte";
   import { navigate } from "../lib/router.svelte";
   import { connectGame, type GameSocket } from "../lib/socket";
   import type { GameView } from "../lib/types";
@@ -140,6 +142,9 @@
       /* clipboard may be blocked; the link is visible anyway */
     }
   }
+
+  // Keep the screen from dimming or locking mid-game (phones especially).
+  onMount(keepAwake);
 </script>
 
 <ThemeScope theme={view?.options.theme} />
@@ -247,6 +252,9 @@
             Reset board
           </button>
         {/if}
+        </div>
+        <div class="panel side">
+          <GameLinks {code} />
         </div>
       </aside>
     </div>

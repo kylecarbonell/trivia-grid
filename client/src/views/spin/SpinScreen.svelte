@@ -2,6 +2,7 @@
   import { flip } from "svelte/animate";
   import { onMount } from "svelte";
   import MusicToggle from "../../components/MusicToggle.svelte";
+  import FullscreenToggle from "../../components/FullscreenToggle.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import PuzzleBoard from "../../components/spin/PuzzleBoard.svelte";
   import Wheel from "../../components/spin/Wheel.svelte";
@@ -185,6 +186,7 @@
     {/if}
   </main>
   <MusicToggle theme={view.theme} />
+  <FullscreenToggle />
 {/if}
 
 <style>

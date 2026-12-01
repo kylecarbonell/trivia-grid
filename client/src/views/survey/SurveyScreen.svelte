@@ -4,6 +4,7 @@
   import BuzzLockCountdown from "../../components/BuzzLockCountdown.svelte";
   import ClueTimerBar from "../../components/ClueTimerBar.svelte";
   import MusicToggle from "../../components/MusicToggle.svelte";
+  import FullscreenToggle from "../../components/FullscreenToggle.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import AnswerBoard from "../../components/survey/AnswerBoard.svelte";
   import BonusBoard from "../../components/survey/BonusBoard.svelte";
@@ -226,6 +227,7 @@
     {/if}
   </main>
   <MusicToggle theme={view.options.theme} />
+  <FullscreenToggle />
 {/if}
 
 <style>

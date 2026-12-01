@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { keepAwake } from "../../lib/wakeLock";
   import MusicToggle from "../../components/MusicToggle.svelte";
   import ThemeScope from "../../components/ThemeScope.svelte";
   import LetterPad from "../../components/spin/LetterPad.svelte";
@@ -10,6 +11,7 @@
   import { teamColor } from "../../lib/teams";
   import { THEMES } from "../../lib/themes";
   import SpinTeamEditor from "../../components/spin/SpinTeamEditor.svelte";
+  import GameLinks from "../../components/GameLinks.svelte";
 
   /** Spin & Solve host: sees the answer, runs the game. */
   let { code }: { code: string } = $props();
@@ -74,6 +76,9 @@
     if (r.phase === "solving") return `${who} is solving: listen to their answer`;
     return r.winnerId ? `${nameOf(r.winnerId)} solved it` : "Puzzle revealed";
   });
+
+  // Keep the screen from dimming or locking mid-game (phones especially).
+  onMount(keepAwake);
 </script>
 
 <ThemeScope theme={view?.theme} />
@@ -212,6 +217,9 @@
               {#each THEMES as t (t.id)}<option value={t.id}>{t.icon} {t.name}</option>{/each}
             </select>
           </label>
+        </div>
+        <div class="panel side">
+          <GameLinks {code} prefix="/spin" />
         </div>
       </aside>
     </div>

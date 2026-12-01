@@ -139,4 +139,27 @@
     transform: rotateX(180deg);
     border: 1px dashed var(--border);
   }
+
+  /* Phones (host picking clues): squarer tiles so they're big enough to tap,
+     and category names that wrap instead of getting cut off. The TV board (.fit) is unaffected. */
+  @media (max-width: 600px) {
+    .board:not(.fit) {
+      gap: 0.3rem;
+    }
+    .board:not(.fit) .category {
+      min-height: 3.75rem;
+      padding: 0.3rem 0.15rem;
+      font-size: 0.6rem;
+      letter-spacing: 0;
+      line-height: 1.15;
+      overflow-wrap: anywhere;
+      hyphens: auto;
+    }
+    .board:not(.fit) .tile {
+      aspect-ratio: 1 / 1;
+    }
+    .board:not(.fit) .front {
+      font-size: 1rem;
+    }
+  }
 </style>
